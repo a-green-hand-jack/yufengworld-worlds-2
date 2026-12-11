@@ -1,0 +1,55 @@
+{
+ "outcome": "timeout",
+ "sim_time": 108.0,
+ "aircraft": {
+  "A1": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 112.8
+  },
+  "A2": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 51.4
+  },
+  "H1": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 107.6
+  },
+  "H2": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 34.2
+  }
+ },
+ "measures": {
+  "duration_s": 108.0,
+  "closest_between_members_m": 5.5,
+  "closest_within_member_m": 31.3
+ },
+ "member_measures": {
+  "pilot-a": {
+   "commands": 236,
+   "reads": 121,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 2,
+   "flown_m": 389.7,
+   "lowest_battery_percent": 20.3
+  },
+  "pilot-b": {
+   "commands": 398,
+   "reads": 230,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 2,
+   "flown_m": 594.1,
+   "lowest_battery_percent": 20.3
+  },
+  "tower-north": {
+   "commands": 0,
+   "reads": 274
+  },
+  "tower-south": {
+   "commands": 0,
+   "reads": 2021
+  }
+ }
+}

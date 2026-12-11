@@ -1,0 +1,29 @@
+{
+ "outcome": "timeout",
+ "sim_time": 107.2,
+ "aircraft": {
+  "A1": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 252.3
+  }
+ },
+ "measures": {
+  "duration_s": 107.2,
+  "episodes": 4,
+  "resets_used": 3,
+  "first_outcome": "crashed",
+  "stalls": 0,
+  "stalled_s": 0.0
+ },
+ "member_measures": {
+  "pilot-a": {
+   "commands": 1418,
+   "reads": 2882,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 1,
+   "flown_m": 1.7,
+   "lowest_battery_percent": 100.0
+  }
+ }
+}

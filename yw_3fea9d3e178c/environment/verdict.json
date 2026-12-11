@@ -1,0 +1,24 @@
+{
+ "outcome": "stopped",
+ "sim_time": 44.1,
+ "aircraft": {
+  "A1": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 38.0
+  }
+ },
+ "measures": {
+  "duration_s": 44.1
+ },
+ "member_measures": {
+  "pilot-a": {
+   "commands": 11,
+   "reads": 15,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 1,
+   "flown_m": 27.0,
+   "lowest_battery_percent": 99.9
+  }
+ }
+}

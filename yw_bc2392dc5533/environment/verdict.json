@@ -1,0 +1,44 @@
+{
+ "outcome": "timeout",
+ "sim_time": 66.0,
+ "aircraft": {
+  "A1": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 27.1
+  },
+  "A2": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 40.0
+  }
+ },
+ "measures": {
+  "duration_s": 66.0,
+  "closest_between_members_m": 23.8,
+  "stalls": 0,
+  "stalled_s": 0.0
+ },
+ "member_measures": {
+  "pilot-a": {
+   "commands": 6,
+   "reads": 8,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 1,
+   "flown_m": 31.6,
+   "lowest_battery_percent": 99.8
+  },
+  "pilot-b": {
+   "commands": 5,
+   "reads": 5,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 1,
+   "flown_m": 27.0,
+   "lowest_battery_percent": 99.8
+  },
+  "tower": {
+   "commands": 0,
+   "reads": 3
+  }
+ }
+}

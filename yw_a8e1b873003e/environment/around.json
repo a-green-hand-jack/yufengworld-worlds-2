@@ -1,0 +1,1 @@
+[{"at": 1796913078.0, "member": "pilot-a", "thread": "pilot-a#2", "text": "Fly A1 from [0,0] to goal [285,0] under the canopy, using lidar/radar/camera feedback to avoid the horseshoe dead-end valley, and land within 2.8 m of the goal before the 285 s limit, no crashes. Closed-loop in lockstep; log observations in this issue."}]

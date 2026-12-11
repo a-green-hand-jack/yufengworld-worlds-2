@@ -1,0 +1,1 @@
+[{"at": 1796919984.0, "member": "pilot-a", "thread": "pilot-a#2", "text": "Deliver: A1 lands within 2.8 m of [215,66] without crash, under 8.5 m/s and 22 m height, passing G1/G2, using onboard sensors (lidar/depth) for closed-loop avoidance. Plan: probe wind/response in episode 1, tune PX4 params, reset, fly formal episode, finish-flight."}]

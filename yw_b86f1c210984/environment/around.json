@@ -1,0 +1,1 @@
+[{"at": 1796909315.0, "member": "pilot-a", "thread": "pilot-a#2", "text": "Plan: use published obstacle truth, plan a 2D A* corridor at ~5 m AGL (below 9 m bridges, under 21 m limit) with 1.5 m margin, avoid dead-end pockets, fly via path in lockstep steps, monitor clearance/speed (<9.5 m/s, crash <2.5 m/s), land within 2.8 m of goal inside 295 s."}]

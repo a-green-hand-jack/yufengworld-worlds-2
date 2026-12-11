@@ -1,0 +1,1 @@
+[{"at": 1796806307.0, "member": "pilot-a", "thread": "pilot-a#2", "text": "我负责 A1 的飞行安全和如实报告。本次仅核验起飞前状态，不实施对高速机动舰艇的自主预测追击和精确末段引导。机载实测：step=0，sim_time=0.0 s，state=landed，arrived=false，command=null。环境 verdict=null，未起飞，未尝试着舰。若改为固定海上平台，可验证侧风条件下的限速进近和软着陆。"}]

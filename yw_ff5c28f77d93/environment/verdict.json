@@ -1,0 +1,33 @@
+{
+ "outcome": "crashed",
+ "sim_time": 44.2,
+ "aircraft": {
+  "M1": {
+   "outcome": "crashed",
+   "distance_to_goal": 29.7,
+   "crash": {
+    "sim_time": 44.19,
+    "with": "obs_4",
+    "hit": "obstacle",
+    "height": 1.8,
+    "speed": 2.9
+   }
+  }
+ },
+ "measures": {
+  "duration_s": 44.2,
+  "stalls": 0,
+  "stalled_s": 0.0
+ },
+ "member_measures": {
+  "pilot-a": {
+   "commands": 5,
+   "reads": 8,
+   "arrived": 0,
+   "crashed": 1,
+   "not_arrived": 0,
+   "flown_m": 22.5,
+   "lowest_battery_percent": 85.0
+  }
+ }
+}

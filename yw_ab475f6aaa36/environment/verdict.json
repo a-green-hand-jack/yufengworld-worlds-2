@@ -1,0 +1,25 @@
+{
+ "outcome": "arrived",
+ "sim_time": 44.0,
+ "aircraft": {
+  "A1": {
+   "outcome": "arrived",
+   "distance_to_goal": 0.1
+  }
+ },
+ "measures": {
+  "duration_s": 44.0
+ },
+ "member_measures": {
+  "pilot-a": {
+   "commands": 29,
+   "reads": 30,
+   "arrived": 1,
+   "crashed": 0,
+   "not_arrived": 0,
+   "flown_m": 78.0,
+   "last_arrival_s": 44.0,
+   "lowest_battery_percent": 99.9
+  }
+ }
+}

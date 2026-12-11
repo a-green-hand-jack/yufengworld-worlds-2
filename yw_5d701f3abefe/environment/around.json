@@ -1,0 +1,1 @@
+[{"at": 1796939264.0, "member": "pilot-a", "thread": "pilot-a#2", "text": "Deliver: O1 takes off, flies the baffled corridor using lidar/depth with generous braking margin and wall clearance (collision radius 0.85 m, speed <= 8 m/s, height <= 13.5 m, crash speed 2.5 m/s), lands within 2.8 m of goal (56,0) within 165 s sim time. No resets available, so cautious stepwise flying."}]

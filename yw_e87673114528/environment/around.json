@@ -1,0 +1,1 @@
+[{"at": 1796913715.0, "member": "pilot-a", "thread": "pilot-a#2", "text": "Deliver: A1 takeoff, pass gates G1/G2, visit stations 1..6 in order (2 and 4 hover >=1.5s), land within 2.6 m of [345,-28]. Standards: no crash (<2.5 m/s contact), speed <=9.5 m/s, height <=21 m, within 390 s sim time. Closed-loop on onboard lidar/radar/camera/obstacle readings since map is hidden."}]

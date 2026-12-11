@@ -1,0 +1,47 @@
+{
+ "outcome": "stopped",
+ "sim_time": 0.0,
+ "aircraft": {
+  "A1": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 198.9
+  },
+  "A2": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 198.9
+  },
+  "H1": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 198.9
+  },
+  "H2": {
+   "outcome": "not-arrived",
+   "distance_to_goal": 198.9
+  }
+ },
+ "measures": {
+  "duration_s": 0.0
+ },
+ "member_measures": {
+  "pilot-a": {
+   "commands": 0,
+   "reads": 0,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 2,
+   "flown_m": 0.0
+  },
+  "pilot-b": {
+   "commands": 0,
+   "reads": 0,
+   "arrived": 0,
+   "crashed": 0,
+   "not_arrived": 2,
+   "flown_m": 0.0
+  },
+  "tower": {
+   "commands": 0,
+   "reads": 0
+  }
+ }
+}
