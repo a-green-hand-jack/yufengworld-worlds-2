@@ -1,0 +1,307 @@
+t=3.4 HOLD est=(0.2,-84.3) tel=(0.2,-84.4) h=1.9 fix=(0.03552631578947343, -0.10582706766917284) v=(0.2,0.1) bias=(-0.1,0.1)
+t=4.4 HOLD est=(0.2,-83.9) tel=(0.3,-84.2) h=3.3 fix=(0.03515037593984971, 0.03515037593984971) v=(0.1,0.1) bias=(-0.1,0.3)
+t=5.4 HOLD est=(-0.0,-84.1) tel=(0.2,-84.4) h=3.9 fix=(0.0, -0.07030075187969942) v=(-0.1,-0.4) bias=(-0.2,0.3)
+t=6.4 N est=(0.1,-84.5) h=3.9 rem=59.9 lat=-0.48/est v=6.0 dl=25.4 dr=25.4 up=None bias=(0.0,0.0) seen=None
+t=7.4 N est=(2.7,-83.8) h=4.1 rem=57.3 lat=0.18/est v=6.0 dl=17.2 dr=17.4 up=None bias=(0.0,0.0) seen=None
+BLOCKED {'range': 6.3, 'hlo': 3.0, 'hhi': 4.9, 'n': 2504, 'latlo': -3.5, 'lathi': 3.5}
+t=7.8 HOLD est=(5.3,-84.2) tel=(5.3,-84.2) h=4.3 fix=None v=(5.8,-0.4) bias=(0.0,0.0)
+t=8.8 HOLD est=(8.3,-84.3) tel=(8.3,-84.3) h=4.2 fix=None v=(2.1,0.1) bias=(0.0,0.0)
+SURVEY 60_-84 W ({'range': 6.4, 'hlo': 1.6, 'hhi': 8.8, 'n': 5833, 'latlo': -2.4, 'lathi': 3.5}, {'range': 6.2, 'hlo': 1.7, 'hhi': 8.8, 'n': 7311, 'latlo': -2.4, 'lathi': 5.5})
+SURVEY 60_-84 N ({'range': 24.7, 'hlo': 0.6, 'hhi': 13.0, 'n': 157, 'latlo': -3.5, 'lathi': -0.3}, {'range': 11.3, 'hlo': 1.7, 'hhi': 13.5, 'n': 2055, 'latlo': -5.5, 'lathi': -4.5})
+SURVEY 60_-84 E ({'range': 6.2, 'hlo': 1.7, 'hhi': 8.6, 'n': 5791, 'latlo': -3.5, 'lathi': 3.5}, {'range': 6.2, 'hlo': 1.6, 'hhi': 8.7, 'n': 7749, 'latlo': -5.5, 'lathi': 3.8})
+t=12.8 N est=(11.3,-84.0) h=3.8 rem=48.7 lat=0.20/wall v=6.0 dl=6.8 dr=6.4 up=None bias=(0.0,0.0) seen=None
+t=13.8 N est=(14.1,-83.7) h=4.1 rem=45.9 lat=0.40/wall v=6.0 dl=7.0 dr=6.2 up=None bias=(0.0,0.1) seen=None
+t=14.8 N est=(20.1,-84.2) h=4.0 rem=39.9 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(0.0,0.2) seen=None
+t=15.8 N est=(26.3,-84.1) h=3.9 rem=33.7 lat=-0.20/wall v=6.0 dl=6.4 dr=6.8 up=None bias=(0.0,0.2) seen=None
+t=16.8 N est=(32.2,-84.1) h=3.9 rem=27.8 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(0.0,0.2) seen=None
+t=17.8 N est=(38.5,-84.2) h=4.0 rem=21.5 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(0.0,0.2) seen=None
+t=18.8 N est=(44.7,-84.1) h=4.3 rem=15.3 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(0.0,0.2) seen=None
+t=19.8 N est=(50.8,-84.0) h=3.9 rem=9.2 lat=0.10/wall v=5.2 dl=6.7 dr=6.5 up=None bias=(0.0,0.2) seen=None
+t=20.8 N est=(56.0,-84.3) h=4.1 rem=4.0 lat=-0.30/est v=3.3 dl=8.5 dr=8.2 up=None bias=(0.0,0.2) seen=None
+t=21.8 N est=(59.4,-83.7) h=3.9 rem=0.6 lat=0.25/est v=1.0 dl=25.1 dr=21.6 up=None bias=(0.0,0.2) seen=None
+t=22.2 HOLD est=(59.9,-84.0) tel=(59.9,-84.2) h=4.5 fix=None v=(1.3,0.0) bias=(0.0,0.2)
+t=23.2 HOLD est=(60.1,-83.9) tel=(60.3,-84.0) h=4.0 fix=(-0.00037593984962398536, 0.07218045112781935) v=(-0.3,-0.1) bias=(-0.2,0.1)
+SURVEY 60_-84 W ({'range': 22.2, 'hlo': 0.6, 'hhi': 13.2, 'n': 587, 'latlo': -3.5, 'lathi': 2.4}, {'range': 9.9, 'hlo': 1.5, 'hhi': 14.5, 'n': 3716, 'latlo': -5.5, 'lathi': -4.1})
+SURVEY 60_-84 N ({'range': 19.4, 'hlo': 1.0, 'hhi': 13.6, 'n': 481, 'latlo': -3.5, 'lathi': 3.0}, {'range': 7.6, 'hlo': 1.5, 'hhi': 11.5, 'n': 4239, 'latlo': -5.5, 'lathi': -4.4})
+SURVEY 60_-84 E ({'range': 18.8, 'hlo': 0.8, 'hhi': 13.2, 'n': 521, 'latlo': -3.5, 'lathi': 0.8}, {'range': 7.6, 'hlo': 1.4, 'hhi': 9.9, 'n': 3874, 'latlo': -5.5, 'lathi': -4.2})
+t=23.8 E est=(60.0,-84.2) h=4.0 rem=112.2 lat=0.01/est v=6.0 dl=28.7 dr=31.2 up=None bias=(-0.2,0.1) seen={'range': 27.5, 'hlo': 2.3, 'hhi': 5.8, 'n': 66, 'latlo': -2.4, 'lathi': 0.4}
+t=24.8 E est=(60.0,-82.1) h=3.9 rem=110.1 lat=-0.03/est v=6.0 dl=20.5 dr=22.0 up=None bias=(-0.2,0.1) seen={'range': 27.5, 'hlo': 2.3, 'hhi': 5.8, 'n': 66, 'latlo': -2.4, 'lathi': 0.4}
+t=25.8 E est=(60.0,-76.1) h=4.2 rem=104.1 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen={'range': 23.3, 'hlo': 2.3, 'hhi': 5.8, 'n': 95, 'latlo': -2.5, 'lathi': -1.6}
+t=26.8 E est=(60.1,-71.3) h=4.1 rem=99.3 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen={'range': 20.7, 'hlo': 2.2, 'hhi': 5.8, 'n': 130, 'latlo': -2.5, 'lathi': -1.2}
+t=27.8 E est=(60.0,-65.5) h=3.7 rem=93.5 lat=-0.10/wall v=4.5 dl=6.5 dr=6.7 up=None bias=(-0.1,0.1) seen={'range': 19.9, 'hlo': 2.1, 'hhi': 5.8, 'n': 144, 'latlo': -2.5, 'lathi': -1.4}
+t=28.8 E est=(60.0,-59.4) h=4.2 rem=87.4 lat=-0.20/wall v=6.0 dl=6.4 dr=6.8 up=None bias=(-0.1,0.1) seen={'range': 19.1, 'hlo': 2.1, 'hhi': 5.9, 'n': 169, 'latlo': -2.5, 'lathi': -1.2}
+t=29.8 E est=(60.1,-54.5) h=3.9 rem=82.5 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.1,0.1) seen={'range': 17.8, 'hlo': 2.2, 'hhi': 5.9, 'n': 197, 'latlo': -2.5, 'lathi': -1.5}
+t=30.8 E est=(60.2,-48.8) h=4.0 rem=76.8 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.1) seen={'range': 27.7, 'hlo': 2.3, 'hhi': 5.9, 'n': 129, 'latlo': -2.5, 'lathi': 0.8}
+t=31.8 E est=(60.3,-42.7) h=4.1 rem=70.7 lat=-0.10/wall v=4.9 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen={'range': 21.1, 'hlo': 2.2, 'hhi': 5.9, 'n': 161, 'latlo': -2.5, 'lathi': -1.0}
+t=32.8 E est=(60.0,-37.3) h=4.0 rem=65.3 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen={'range': 18.5, 'hlo': 2.2, 'hhi': 5.9, 'n': 223, 'latlo': -2.5, 'lathi': -0.8}
+t=33.8 E est=(60.1,-32.0) h=4.2 rem=60.0 lat=-0.07/est v=6.0 dl=8.7 dr=9.0 up=None bias=(-0.2,0.1) seen={'range': 17.5, 'hlo': 2.1, 'hhi': 5.8, 'n': 262, 'latlo': -2.5, 'lathi': -0.8}
+t=34.8 E est=(60.0,-26.8) h=4.2 rem=54.8 lat=-0.05/est v=6.0 dl=23.6 dr=23.7 up=None bias=(-0.2,0.1) seen={'range': 17.9, 'hlo': 2.2, 'hhi': 5.9, 'n': 218, 'latlo': -2.5, 'lathi': -1.4}
+t=35.8 E est=(59.9,-21.5) h=4.0 rem=49.5 lat=0.05/wall v=1.2 dl=6.7 dr=6.6 up=None bias=(-0.2,0.1) seen={'range': 14.3, 'hlo': 2.1, 'hhi': 5.7, 'n': 409, 'latlo': -2.5, 'lathi': -0.7}
+BLOCKED {'range': 14.3, 'hlo': 2.1, 'hhi': 5.7, 'n': 409, 'latlo': -2.5, 'lathi': -0.7}
+LEG E 28 60 -> blocked {'range': 14.3, 'hlo': 2.1, 'hhi': 5.7, 'n': 409, 'latlo': -2.5, 'lathi': -0.7}
+t=37.0 HOLD est=(60.1,-18.8) tel=(60.2,-18.9) h=4.0 fix=None v=(-0.0,0.2) bias=(-0.2,0.1)
+t=38.0 HOLD est=(60.0,-18.7) tel=(60.2,-18.8) h=4.0 fix=None v=(0.1,-0.2) bias=(-0.2,0.1)
+t=39.0 E est=(59.9,-18.7) h=4.2 rem=46.7 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.1) seen=None
+t=40.0 E est=(60.3,-16.8) h=4.1 rem=44.8 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.1) seen=None
+t=41.0 E est=(60.0,-10.8) h=3.6 rem=38.8 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen=None
+t=42.0 E est=(59.7,-5.2) h=3.7 rem=33.2 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.1) seen=None
+t=43.0 E est=(60.4,0.3) h=3.8 rem=27.7 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.1) seen=None
+t=44.0 E est=(60.2,6.3) h=3.9 rem=21.6 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen=None
+t=45.0 E est=(59.8,12.0) h=4.1 rem=16.0 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.1) seen=None
+t=46.0 E est=(60.1,18.2) h=4.0 rem=9.8 lat=0.10/wall v=5.3 dl=6.7 dr=6.5 up=None bias=(-0.2,0.1) seen=None
+t=47.0 E est=(59.8,23.0) h=4.0 rem=5.0 lat=0.65/wall v=3.8 dl=8.2 dr=6.9 up=None bias=(-0.3,0.1) seen=None
+t=48.0 E est=(60.2,26.7) h=3.9 rem=1.3 lat=-0.17/est v=1.8 dl=20.6 dr=28.5 up=None bias=(-0.3,0.1) seen=None
+LEG E 28 60 -> arrived None
+t=48.6 HOLD est=(59.9,27.8) tel=(60.1,27.7) h=3.9 fix=(-0.07067669172932313, -0.07067669172932313) v=(0.0,1.1) bias=(-0.3,0.1)
+AT [60, 28] tel 59.9 28.14 h 3.93 fix (-0.0699248120300757, 0.43270676691729343) bias [-0.17863721995251222, 0.1484640075187961] t 49.6
+t=49.6 N est=(59.7,28.3) h=3.9 rem=60.3 lat=0.29/est v=6.0 dl=25.7 dr=25.7 up=None bias=(-0.2,0.1) seen=None
+t=50.6 N est=(62.5,28.4) h=3.9 rem=57.5 lat=0.45/est v=6.0 dl=18.1 dr=18.8 up=None bias=(-0.2,0.1) seen=None
+t=51.6 N est=(68.3,28.1) h=3.8 rem=51.7 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=52.6 N est=(74.8,28.2) h=4.0 rem=45.2 lat=0.20/wall v=6.0 dl=6.8 dr=6.4 up=None bias=(-0.2,0.2) seen=None
+BLOCKED {'range': 13.0, 'hlo': 2.5, 'hhi': 5.6, 'n': 86, 'latlo': -2.5, 'lathi': 2.5}
+LEG N 120 28 -> blocked {'range': 13.0, 'hlo': 2.5, 'hhi': 5.6, 'n': 86, 'latlo': -2.5, 'lathi': 2.5}
+t=56.6 N est=(78.8,28.2) h=4.0 rem=41.2 lat=0.40/wall v=4.0 dl=7.0 dr=6.2 up=None bias=(-0.2,0.2) seen=None
+t=57.6 N est=(80.8,28.2) h=3.9 rem=39.2 lat=0.20/wall v=4.0 dl=6.8 dr=6.4 up=None bias=(-0.2,0.2) seen=None
+t=58.6 N est=(85.0,28.1) h=4.7 rem=35.0 lat=0.10/wall v=4.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=59.6 N est=(89.2,28.0) h=4.2 rem=30.8 lat=0.10/wall v=4.0 dl=6.7 dr=6.5 up=4.3 bias=(-0.2,0.2) seen=None
+t=60.6 N est=(92.6,27.8) h=4.5 rem=27.4 lat=-0.05/wall v=4.0 dl=6.6 dr=6.7 up=4.2 bias=(-0.2,0.2) seen=None
+t=61.6 N est=(97.0,28.1) h=4.6 rem=23.0 lat=-0.00/wall v=4.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.2) seen=None
+t=62.6 N est=(101.1,27.9) h=4.5 rem=18.9 lat=0.10/wall v=4.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=63.6 N est=(104.9,28.1) h=4.6 rem=15.1 lat=-0.10/wall v=4.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen=None
+t=64.6 N est=(108.9,28.2) h=4.7 rem=11.1 lat=-0.00/wall v=4.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.1) seen=None
+t=65.6 N est=(112.9,27.9) h=4.6 rem=7.1 lat=0.10/wall v=4.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.1) seen=None
+t=66.6 N est=(116.6,28.2) h=4.5 rem=3.4 lat=0.19/est v=3.1 dl=12.0 dr=16.4 up=None bias=(-0.2,0.2) seen=None
+t=67.6 N est=(119.4,27.9) h=4.3 rem=0.6 lat=-0.07/est v=0.9 dl=32.6 dr=32.7 up=None bias=(-0.2,0.2) seen=None
+LEG N 120 28 -> arrived None
+t=67.8 HOLD est=(119.8,28.0) tel=(120.0,27.8) h=4.5 fix=(-0.10620300751879656, -0.03515037593984971) v=(1.3,0.1) bias=(-0.2,0.2)
+AT [120, 28] tel 120.3 27.69 h 4.68 fix (0.1765037593984965, -0.10620300751879709) bias [-0.20473300375939402, 0.3242166279354177] t 68.8
+t=68.8 E est=(120.1,28.0) h=4.7 rem=56.0 lat=-0.10/est v=6.0 dl=26.3 dr=26.3 up=None bias=(-0.2,0.3) seen=None
+t=69.8 E est=(120.0,30.2) h=4.5 rem=53.8 lat=0.04/est v=6.0 dl=21.3 dr=20.5 up=None bias=(-0.2,0.3) seen=None
+t=70.8 E est=(120.0,35.8) h=4.4 rem=48.2 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=71.8 E est=(120.1,41.8) h=4.5 rem=42.2 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=72.8 E est=(120.2,47.0) h=4.4 rem=37.0 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.3) seen=None
+t=73.8 E est=(120.5,53.3) h=4.5 rem=30.7 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=4.1 bias=(-0.2,0.3) seen=None
+t=74.8 E est=(119.7,59.3) h=4.4 rem=24.7 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=4.2 bias=(-0.2,0.3) seen=None
+t=75.8 E est=(120.1,64.6) h=4.5 rem=19.4 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.3) seen=None
+t=76.8 E est=(120.1,70.5) h=4.5 rem=13.5 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=77.8 E est=(120.1,76.3) h=4.3 rem=7.7 lat=-0.00/wall v=4.7 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=78.8 E est=(119.9,80.7) h=4.5 rem=3.3 lat=0.13/est v=3.0 dl=11.7 dr=11.7 up=None bias=(-0.2,0.3) seen=None
+LEG E 84 120 -> arrived None
+t=79.8 HOLD est=(120.0,83.8) tel=(120.2,83.5) h=4.5 fix=(0.0699248120300757, -0.35864661654135416) v=(-0.0,2.2) bias=(-0.2,0.3)
+t=80.8 HOLD est=(120.1,84.4) tel=(120.2,84.2) h=4.7 fix=(-0.07293233082706811, 0.28609022556390973) v=(0.1,-0.1) bias=(-0.2,0.1)
+t=81.8 HOLD est=(120.0,84.3) tel=(120.2,84.1) h=4.3 fix=(0.001127819548871689, 0.21203007518796993) v=(0.1,-0.0) bias=(-0.2,0.2)
+t=82.8 HOLD est=(120.1,84.3) tel=(120.1,84.0) h=4.8 fix=(-0.001127819548871689, 0.21203007518796993) v=(0.1,0.2) bias=(-0.1,0.3)
+AT [120, 84] tel 119.97 84.36 h 4.51 fix (0.036278195488721666, 0.2494360902255633) bias [-0.1814801876970324, 0.253711632944501] t 83.4
+t=85.6 N est=(119.8,84.5) h=4.7 rem=60.2 lat=0.47/est v=6.0 dl=26.6 dr=24.6 up=None bias=(-0.2,0.2) seen=None
+t=86.6 N est=(122.2,84.4) h=4.7 rem=57.8 lat=0.39/est v=6.0 dl=19.5 dr=18.6 up=None bias=(-0.2,0.2) seen=None
+t=87.6 N est=(128.3,84.0) h=4.5 rem=51.7 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=88.6 N est=(134.4,83.9) h=4.5 rem=45.6 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.2) seen=None
+t=89.6 N est=(140.6,84.0) h=4.7 rem=39.4 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=90.6 N est=(146.8,83.6) h=4.2 rem=33.2 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=91.6 N est=(152.7,84.1) h=4.5 rem=27.3 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=92.6 N est=(159.0,84.3) h=4.5 rem=21.0 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=93.6 N est=(164.8,83.9) h=4.3 rem=15.2 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=94.6 N est=(171.0,83.6) h=4.3 rem=9.0 lat=-0.10/wall v=5.1 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=95.6 N est=(176.2,84.1) h=4.4 rem=3.8 lat=0.06/est v=3.2 dl=9.1 dr=9.1 up=None bias=(-0.2,0.2) seen=None
+t=96.6 N est=(179.5,83.7) h=4.5 rem=0.5 lat=-0.31/est v=0.8 dl=22.2 dr=29.5 up=None bias=(-0.2,0.2) seen=None
+LEG N 180 84 -> arrived None
+t=96.8 HOLD est=(179.5,84.0) tel=(179.7,83.8) h=4.5 fix=(-0.49924812030075216, -0.06616541353383504) v=(1.6,-0.1) bias=(-0.2,0.2)
+AT [180, 84] tel 180.18 83.61 h 4.25 fix (0.14060150375939884, 0.07030075187969942) bias [-0.23791698496240657, 0.2662090877203014] t 97.8
+t=97.8 W est=(179.9,83.9) h=4.2 rem=167.9 lat=-0.06/est v=6.0 dl=26.9 dr=26.3 up=None bias=(-0.2,0.3) seen=None
+t=98.8 W est=(180.3,81.7) h=4.6 rem=165.7 lat=0.34/est v=6.0 dl=20.4 dr=20.4 up=None bias=(-0.2,0.3) seen=None
+t=99.8 W est=(180.1,75.4) h=4.5 rem=159.4 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.3) seen=None
+t=100.8 W est=(179.9,69.6) h=4.4 rem=153.6 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=101.8 W est=(179.9,63.4) h=4.7 rem=147.4 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.3) seen=None
+t=102.8 W est=(179.9,57.1) h=4.5 rem=141.1 lat=0.05/wall v=6.0 dl=6.7 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=103.8 W est=(180.1,51.0) h=4.3 rem=135.0 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=104.8 W est=(180.0,44.9) h=4.6 rem=128.9 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.3) seen=None
+t=105.8 W est=(180.1,38.6) h=4.7 rem=122.6 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=106.8 W est=(179.9,32.8) h=4.6 rem=116.8 lat=-0.00/wall v=6.0 dl=6.8 dr=6.8 up=None bias=(-0.2,0.3) seen=None
+t=107.8 W est=(180.1,26.9) h=4.5 rem=110.9 lat=0.11/est v=6.0 dl=22.9 dr=23.5 up=None bias=(-0.2,0.3) seen=None
+t=108.8 W est=(179.9,20.7) h=4.7 rem=104.7 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=109.8 W est=(179.9,14.7) h=4.5 rem=98.7 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=110.8 W est=(180.1,9.0) h=4.0 rem=93.0 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+OVERHEAD t=111.2 est=(180.1,6.3) h=4.5 up=10.2
+OVERHEAD t=111.4 est=(179.9,4.7) h=4.5 up=4.1
+OVERHEAD t=111.6 est=(179.9,3.8) h=4.5 up=4.1
+OVERHEAD t=111.8 est=(180.0,2.6) h=4.5 up=4.1
+t=111.8 W est=(180.0,2.6) h=4.5 rem=86.6 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=4.1 bias=(-0.2,0.3) seen=None
+OVERHEAD t=112.0 est=(179.8,1.4) h=4.7 up=4.1
+OVERHEAD t=112.2 est=(180.1,0.3) h=4.8 up=4.1
+OVERHEAD t=112.4 est=(179.8,-1.1) h=4.6 up=4.1
+OVERHEAD t=112.6 est=(180.2,-2.3) h=4.4 up=4.2
+OVERHEAD t=112.8 est=(180.0,-3.3) h=4.6 up=4.2
+t=112.8 W est=(180.0,-3.3) h=4.6 rem=80.7 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=4.2 bias=(-0.2,0.3) seen=None
+OVERHEAD t=113.0 est=(180.0,-4.7) h=4.4 up=4.3
+t=113.8 W est=(180.0,-9.3) h=4.3 rem=74.7 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.3) seen=None
+t=114.8 W est=(179.5,-15.3) h=4.6 rem=68.7 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.3) seen=None
+t=115.8 W est=(180.2,-21.4) h=4.5 rem=62.6 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=116.8 W est=(180.1,-27.4) h=4.1 rem=56.6 lat=0.11/est v=6.0 dl=15.1 dr=30.0 up=None bias=(-0.2,0.3) seen=None
+t=117.8 W est=(180.0,-33.2) h=4.4 rem=50.8 lat=0.60/wall v=6.0 dl=8.0 dr=6.8 up=None bias=(-0.1,0.3) seen=None
+t=118.8 W est=(180.1,-39.3) h=4.8 rem=44.7 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=119.8 W est=(180.1,-45.2) h=4.4 rem=38.8 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.1,0.3) seen=None
+t=120.8 W est=(180.1,-51.4) h=4.5 rem=32.6 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.3) seen=None
+t=121.8 W est=(179.9,-57.4) h=4.5 rem=26.6 lat=-0.05/wall v=6.0 dl=6.7 dr=6.8 up=None bias=(-0.1,0.3) seen=None
+t=122.8 W est=(179.9,-63.4) h=4.5 rem=20.6 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.1,0.3) seen=None
+t=123.8 W est=(180.2,-69.6) h=4.6 rem=14.4 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.3) seen=None
+t=124.8 W est=(180.0,-75.5) h=4.6 rem=8.5 lat=-0.00/wall v=5.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.3) seen=None
+t=125.8 W est=(179.9,-80.2) h=4.5 rem=3.8 lat=-0.15/est v=3.3 dl=12.8 dr=9.8 up=None bias=(-0.2,0.3) seen=None
+t=126.8 W est=(180.3,-83.4) h=4.5 rem=0.6 lat=0.27/est v=1.0 dl=29.0 dr=31.8 up=None bias=(-0.2,0.3) seen=None
+LEG W -84 180 -> arrived None
+t=127.2 HOLD est=(180.1,-84.0) tel=(180.3,-84.2) h=4.4 fix=(-0.10620300751879709, -0.1765037593984965) v=(-0.1,-1.1) bias=(-0.2,0.2)
+t=128.2 HOLD est=(179.9,-84.4) tel=(180.0,-84.6) h=4.6 fix=(-0.03139097744360905, -0.3201127819548875) v=(0.2,0.4) bias=(-0.2,0.2)
+AT [180, -84] tel 180.29 -84.34 h 4.63 fix (0.03515037593984971, -0.10620300751879656) bias [-0.049759290652447774, 0.0879106712871263] t 128.8
+t=129.8 N est=(180.2,-84.3) h=4.4 rem=10.8 lat=-0.35/est v=5.0 dl=26.9 dr=29.2 up=None bias=(-0.1,0.1) seen=None
+t=130.8 N est=(182.9,-84.3) h=4.8 rem=8.1 lat=-0.29/est v=4.8 dl=18.4 dr=17.7 up=None bias=(-0.1,0.1) seen=None
+t=131.8 N est=(187.6,-83.9) h=4.5 rem=3.4 lat=0.10/wall v=3.0 dl=6.7 dr=6.5 up=None bias=(-0.1,0.1) seen=None
+t=132.8 N est=(190.6,-84.5) h=4.7 rem=0.4 lat=-0.00/wall v=0.6 dl=6.6 dr=6.6 up=None bias=(-0.1,0.2) seen=None
+t=134.8 N est=(190.8,-83.9) h=4.7 rem=49.2 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.1,0.1) seen=None
+t=135.8 N est=(193.1,-84.1) h=4.8 rem=46.9 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.2) seen=None
+t=136.8 N est=(199.2,-84.1) h=4.6 rem=40.8 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.1,0.2) seen=None
+OVERHEAD t=137.8 est=(205.7,-84.1) h=4.6 up=8.7
+t=137.8 N est=(205.7,-84.1) h=4.6 rem=34.3 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=8.7 bias=(-0.1,0.2) seen=None
+OVERHEAD t=138.0 est=(206.9,-83.9) h=4.5 up=4.1
+OVERHEAD t=138.2 est=(208.1,-84.2) h=4.6 up=4.1
+OVERHEAD t=138.4 est=(209.3,-84.1) h=4.6 up=4.1
+OVERHEAD t=138.6 est=(210.7,-84.0) h=4.5 up=4.1
+OVERHEAD t=138.8 est=(211.7,-84.0) h=4.6 up=4.1
+t=138.8 N est=(211.7,-84.0) h=4.6 rem=28.3 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=4.1 bias=(-0.1,0.2) seen=None
+OVERHEAD t=139.0 est=(212.7,-84.5) h=4.5 up=4.1
+t=139.8 N est=(218.1,-83.9) h=4.7 rem=21.9 lat=-0.20/wall v=6.0 dl=6.4 dr=6.8 up=None bias=(-0.1,0.2) seen=None
+t=140.8 N est=(224.0,-84.0) h=4.4 rem=16.0 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.2) seen=None
+t=141.8 N est=(230.0,-83.9) h=4.3 rem=10.0 lat=-0.00/wall v=5.4 dl=6.6 dr=6.6 up=None bias=(-0.1,0.2) seen=None
+t=142.8 N est=(235.3,-84.0) h=4.5 rem=4.7 lat=-0.65/wall v=3.6 dl=6.7 dr=8.0 up=None bias=(-0.1,0.2) seen=None
+t=143.8 N est=(238.8,-83.8) h=4.5 rem=1.2 lat=0.22/est v=1.7 dl=23.2 dr=25.5 up=None bias=(-0.1,0.2) seen=None
+LEG N 240 -84 -> arrived None
+t=144.2 HOLD est=(239.9,-83.7) tel=(239.9,-83.9) h=4.6 fix=(-0.24605263157894716, 0.24605263157894716) v=(1.9,-0.2) bias=(-0.1,0.2)
+t=145.2 HOLD est=(240.1,-84.0) tel=(240.2,-84.2) h=4.3 fix=(0.14060150375939884, -0.07030075187969942) v=(-0.2,-0.2) bias=(-0.1,0.2)
+t=146.2 HOLD est=(239.8,-83.9) tel=(240.0,-84.0) h=4.5 fix=(0.03515037593984971, 0.03515037593984971) v=(-0.1,0.1) bias=(-0.2,0.1)
+t=147.2 HOLD est=(240.4,-84.0) tel=(240.6,-84.3) h=4.7 fix=(0.17687969924812022, 0.034022556390978016) v=(0.0,0.0) bias=(-0.3,0.3)
+AT [240, -84] tel 240.12 -83.97 h 4.57 fix (0.03477443609022599, 0.17612781954887224) bias [-0.13955763672402674, 0.16673870056600468] t 147.8
+t=147.8 E est=(240.0,-83.8) h=4.6 rem=111.8 lat=0.02/est v=6.0 dl=26.3 dr=25.6 up=None bias=(-0.1,0.2) seen=None
+t=148.8 E est=(239.9,-82.1) h=4.3 rem=110.1 lat=0.10/est v=6.0 dl=22.1 dr=20.8 up=None bias=(-0.1,0.2) seen=None
+t=149.8 E est=(240.3,-76.5) h=4.7 rem=104.5 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.2) seen=None
+t=150.8 E est=(239.9,-70.8) h=4.4 rem=98.8 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.2) seen=None
+t=151.8 E est=(239.9,-65.2) h=4.5 rem=93.2 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.2) seen=None
+t=152.8 E est=(240.2,-58.9) h=4.6 rem=86.9 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=153.8 E est=(239.9,-53.4) h=4.5 rem=81.4 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=154.8 E est=(240.0,-47.6) h=4.3 rem=75.6 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.2) seen=None
+t=155.8 E est=(240.3,-41.6) h=4.4 rem=69.6 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=156.8 E est=(240.1,-36.0) h=4.3 rem=64.0 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=157.8 E est=(239.9,-30.0) h=4.5 rem=58.0 lat=0.15/est v=6.0 dl=15.6 dr=16.2 up=None bias=(-0.2,0.2) seen=None
+t=158.8 E est=(239.9,-24.3) h=4.5 rem=52.3 lat=0.07/est v=6.0 dl=12.6 dr=12.8 up=None bias=(-0.2,0.2) seen=None
+t=159.8 E est=(240.0,-18.4) h=4.7 rem=46.4 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=160.8 E est=(240.1,-12.9) h=4.7 rem=40.9 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=161.8 E est=(239.9,-6.9) h=4.6 rem=34.9 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.2) seen=None
+t=162.8 E est=(240.1,-1.0) h=4.6 rem=29.0 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.1,0.2) seen=None
+t=163.8 E est=(240.0,4.9) h=4.5 rem=23.1 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=164.8 E est=(240.1,10.6) h=4.5 rem=17.4 lat=-0.05/wall v=6.0 dl=6.5 dr=6.6 up=None bias=(-0.1,0.2) seen=None
+t=165.8 E est=(240.2,16.4) h=4.5 rem=11.6 lat=-0.10/wall v=5.8 dl=6.5 dr=6.7 up=None bias=(-0.1,0.2) seen=None
+t=166.8 E est=(240.1,21.5) h=4.2 rem=6.5 lat=0.05/wall v=4.3 dl=6.6 dr=6.5 up=None bias=(-0.2,0.2) seen=None
+t=167.8 E est=(240.0,26.1) h=4.4 rem=1.9 lat=-0.01/est v=2.2 dl=17.1 dr=24.6 up=None bias=(-0.2,0.2) seen=None
+LEG E 28 240 -> arrived None
+t=168.6 HOLD est=(240.0,27.8) tel=(240.2,27.6) h=4.6 fix=(0.07067669172932313, 0.0003759398496237182) v=(-0.2,1.5) bias=(-0.2,0.2)
+AT [240, 28] tel 240.18 27.99 h 4.49 fix (-0.13984962406015058, 0.21165413533834596) bias [-0.2914099805317279, 0.2436356612540177] t 169.6
+t=170.6 N est=(239.9,28.4) h=4.2 rem=60.1 lat=0.36/est v=5.0 dl=25.3 dr=25.3 up=None bias=(-0.3,0.2) seen=None
+t=171.6 N est=(242.4,28.1) h=4.8 rem=57.6 lat=0.14/est v=5.0 dl=20.7 dr=20.2 up=None bias=(-0.3,0.2) seen=None
+t=172.6 N est=(247.4,28.3) h=4.3 rem=52.6 lat=-0.00/wall v=5.0 dl=6.6 dr=6.6 up=None bias=(-0.3,0.2) seen=None
+t=173.6 N est=(252.4,28.3) h=4.5 rem=47.6 lat=0.10/wall v=5.0 dl=6.7 dr=6.5 up=None bias=(-0.3,0.2) seen=None
+STRUCT t=173.8 est=(253.3,28.2) {'range': 15.3, 'hlo': 2.9, 'hhi': 7.4, 'n': 188, 'latlo': -3.3, 'lathi': 2.7}
+STRUCT t=174.6 est=(256.9,28.2) {'range': 11.8, 'hlo': 2.8, 'hhi': 7.3, 'n': 286, 'latlo': -3.3, 'lathi': 2.7}
+t=174.6 N est=(256.9,28.2) h=4.5 rem=43.1 lat=0.10/wall v=2.9 dl=6.7 dr=6.5 up=None bias=(-0.3,0.2) seen=None
+BRIDGE {'range': 8.7, 'hlo': 6.7, 'hhi': 8.8, 'n': 419, 'latlo': -3.0, 'lathi': 3.0} est=(260.4,28.2)
+STRUCT t=177.6 est=(261.6,28.6) {'range': 7.7, 'hlo': 2.6, 'hhi': 7.1, 'n': 753, 'latlo': -3.3, 'lathi': 2.7}
+t=177.6 N est=(261.6,28.6) h=4.4 rem=38.4 lat=0.20/wall v=4.0 dl=6.8 dr=6.4 up=None bias=(-0.3,0.2) seen=None
+STRUCT t=178.4 est=(262.4,27.9) {'range': 6.9, 'hlo': 2.7, 'hhi': 4.7, 'n': 482, 'latlo': -3.0, 'lathi': 3.0}
+t=178.6 N est=(263.0,27.9) h=4.5 rem=37.0 lat=-0.00/wall v=4.0 dl=6.6 dr=6.6 up=None bias=(-0.3,0.2) seen=None
+OVERHEAD t=179.2 est=(265.5,27.9) h=4.8 up=9.1
+OVERHEAD t=179.4 est=(266.3,27.9) h=4.5 up=4.1
+OVERHEAD t=179.6 est=(267.1,27.9) h=4.4 up=4.1
+t=179.6 N est=(267.1,27.9) h=4.4 rem=32.9 lat=-0.00/wall v=4.0 dl=6.6 dr=6.6 up=4.1 bias=(-0.3,0.3) seen=None
+OVERHEAD t=179.8 est=(268.0,28.0) h=4.5 up=4.2
+OVERHEAD t=180.0 est=(269.0,28.3) h=4.5 up=4.2
+OVERHEAD t=180.2 est=(270.1,27.9) h=4.4 up=4.1
+OVERHEAD t=180.4 est=(270.4,28.1) h=4.6 up=4.1
+OVERHEAD t=180.6 est=(271.2,27.8) h=4.3 up=4.1
+t=180.6 N est=(271.2,27.8) h=4.3 rem=28.8 lat=0.15/wall v=4.0 dl=6.8 dr=6.5 up=4.1 bias=(-0.3,0.3) seen=None
+OVERHEAD t=180.8 est=(272.0,28.2) h=4.3 up=4.1
+OVERHEAD t=181.0 est=(272.9,27.9) h=4.6 up=4.1
+OVERHEAD t=181.2 est=(273.8,28.4) h=4.3 up=4.1
+t=181.6 N est=(275.4,28.0) h=4.7 rem=24.6 lat=-0.10/wall v=4.0 dl=6.5 dr=6.7 up=None bias=(-0.3,0.2) seen=None
+t=182.6 N est=(279.6,28.1) h=4.5 rem=20.4 lat=-0.00/wall v=4.0 dl=6.6 dr=6.6 up=None bias=(-0.3,0.2) seen=None
+t=183.6 N est=(283.2,28.1) h=4.5 rem=16.8 lat=0.10/wall v=4.0 dl=6.7 dr=6.5 up=None bias=(-0.3,0.2) seen=None
+t=184.6 N est=(287.4,28.1) h=4.5 rem=12.6 lat=-0.10/wall v=4.0 dl=6.5 dr=6.7 up=None bias=(-0.3,0.2) seen=None
+t=185.6 N est=(291.3,28.0) h=4.3 rem=8.7 lat=-0.00/wall v=4.0 dl=6.6 dr=6.6 up=None bias=(-0.3,0.2) seen=None
+t=186.6 N est=(295.2,28.4) h=4.4 rem=4.8 lat=-0.00/wall v=3.7 dl=7.3 dr=7.3 up=None bias=(-0.3,0.1) seen=None
+t=187.6 N est=(299.0,27.7) h=4.3 rem=1.0 lat=-0.30/est v=1.4 dl=21.3 dr=28.2 up=None bias=(-0.3,0.1) seen=None
+LEG N 300 28 -> arrived None
+t=188.2 HOLD est=(299.8,27.9) tel=(300.1,27.8) h=4.7 fix=(0.03552631578947343, -0.10582706766917284) v=(1.2,0.3) bias=(-0.2,0.1)
+AT [300, 28] tel 300.57 28.01 h 4.29 fix (0.2842105263157893, -0.0015037593984956743) bias [-0.24072095112781766, 0.10680034892702255] t 189.2
+t=189.2 E est=(300.3,28.1) h=4.3 rem=55.9 lat=-0.33/est v=6.0 dl=25.9 dr=26.6 up=None bias=(-0.2,0.1) seen=None
+t=190.2 E est=(300.0,30.0) h=4.9 rem=54.0 lat=-0.04/est v=6.0 dl=21.4 dr=19.8 up=None bias=(-0.2,0.1) seen=None
+t=191.2 E est=(300.2,35.4) h=4.5 rem=48.6 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.3,0.1) seen=None
+t=192.2 E est=(300.1,41.2) h=4.4 rem=42.8 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen=None
+t=193.2 E est=(300.4,47.1) h=4.7 rem=36.9 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen=None
+OVERHEAD t=193.8 est=(300.0,50.6) h=4.5 up=4.1
+OVERHEAD t=194.0 est=(299.9,51.6) h=4.7 up=4.1
+t=194.2 E est=(300.0,52.9) h=4.4 rem=31.1 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.1) seen=None
+OVERHEAD t=194.4 est=(300.2,54.0) h=4.6 up=4.2
+OVERHEAD t=194.6 est=(300.2,55.1) h=4.4 up=4.2
+OVERHEAD t=194.8 est=(300.1,56.2) h=4.3 up=4.2
+OVERHEAD t=195.0 est=(300.1,57.7) h=4.6 up=4.2
+OVERHEAD t=195.2 est=(300.0,58.7) h=4.5 up=4.1
+t=195.2 E est=(300.0,58.7) h=4.5 rem=25.3 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=4.1 bias=(-0.2,0.1) seen=None
+OVERHEAD t=195.4 est=(299.9,60.2) h=4.2 up=4.1
+OVERHEAD t=195.6 est=(300.1,61.2) h=4.6 up=4.1
+t=196.2 E est=(299.9,64.4) h=4.5 rem=19.6 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen=None
+t=197.2 E est=(299.9,70.2) h=4.2 rem=13.8 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.1) seen=None
+t=198.2 E est=(300.1,76.5) h=4.4 rem=7.5 lat=-0.10/wall v=4.6 dl=6.5 dr=6.7 up=None bias=(-0.2,0.1) seen=None
+t=199.2 E est=(300.0,80.7) h=4.4 rem=3.3 lat=0.03/est v=3.0 dl=16.9 dr=12.2 up=None bias=(-0.2,0.1) seen=None
+t=200.2 E est=(300.0,83.4) h=4.5 rem=0.6 lat=0.01/est v=1.0 dl=27.8 dr=23.6 up=None bias=(-0.2,0.1) seen=None
+LEG E 84 300 -> arrived None
+t=200.6 HOLD est=(299.9,84.2) tel=(300.0,84.1) h=4.7 fix=(-0.14022556390977484, 0.2112781954887217) v=(0.0,1.3) bias=(-0.2,0.1)
+t=201.6 HOLD est=(300.0,84.6) tel=(300.1,84.4) h=4.4 fix=(-0.03477443609022599, 0.6182330827067666) v=(-0.1,-0.2) bias=(-0.2,0.2)
+AT [300, 84] tel 300.19 84.24 h 4.42 fix (-0.2509398496240606, 0.39530075187969926) bias [-0.1465263467586248, 0.265495070091221] t 202.2
+t=202.2 W est=(300.0,84.5) h=4.4 rem=112.5 lat=0.04/est v=6.0 dl=24.9 dr=28.4 up=None bias=(-0.1,0.3) seen=None
+t=203.2 W est=(299.9,81.8) h=4.6 rem=109.8 lat=-0.09/est v=6.0 dl=20.0 dr=18.1 up=None bias=(-0.1,0.3) seen=None
+t=204.2 W est=(299.8,75.5) h=4.5 rem=103.5 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.1,0.3) seen=None
+t=205.2 W est=(300.3,69.7) h=4.5 rem=97.7 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.1,0.3) seen=None
+t=206.2 W est=(299.8,63.2) h=4.3 rem=91.2 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.1,0.3) seen=None
+OVERHEAD t=206.4 est=(300.1,62.1) h=4.7 up=6.0
+OVERHEAD t=206.6 est=(299.6,61.0) h=4.6 up=4.1
+OVERHEAD t=206.8 est=(299.9,59.8) h=4.5 up=4.1
+OVERHEAD t=207.0 est=(299.9,58.6) h=4.7 up=4.2
+OVERHEAD t=207.2 est=(300.1,57.1) h=4.3 up=4.2
+t=207.2 W est=(300.1,57.1) h=4.3 rem=85.1 lat=0.05/wall v=6.0 dl=6.7 dr=6.6 up=4.2 bias=(-0.1,0.3) seen=None
+OVERHEAD t=207.4 est=(299.9,56.2) h=4.4 up=4.2
+OVERHEAD t=207.6 est=(300.1,55.0) h=4.4 up=4.2
+OVERHEAD t=207.8 est=(300.1,53.7) h=4.5 up=4.2
+OVERHEAD t=208.0 est=(300.0,52.8) h=4.8 up=4.2
+OVERHEAD t=208.2 est=(299.9,51.4) h=4.4 up=4.2
+t=208.2 W est=(299.9,51.4) h=4.4 rem=79.4 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=4.2 bias=(-0.1,0.3) seen=None
+OVERHEAD t=208.4 est=(299.9,50.0) h=4.2 up=4.2
+t=209.2 W est=(300.0,45.2) h=4.4 rem=73.2 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.3) seen=None
+t=210.2 W est=(300.2,39.4) h=4.3 rem=67.4 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.1,0.3) seen=None
+t=211.2 W est=(299.9,33.3) h=4.5 rem=61.3 lat=0.05/wall v=6.0 dl=6.7 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=212.2 W est=(300.1,27.2) h=4.4 rem=55.2 lat=0.11/est v=6.0 dl=27.2 dr=26.2 up=None bias=(-0.2,0.3) seen=None
+t=213.2 W est=(300.0,21.3) h=4.7 rem=49.3 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=214.2 W est=(299.9,15.3) h=4.5 rem=43.3 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=215.2 W est=(300.0,9.0) h=4.7 rem=37.0 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=216.2 W est=(300.1,3.3) h=4.5 rem=31.3 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.3) seen=None
+t=217.2 W est=(300.1,-2.6) h=4.5 rem=25.4 lat=0.10/wall v=6.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.3) seen=None
+t=218.2 W est=(300.1,-9.1) h=5.0 rem=18.9 lat=-0.10/wall v=6.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.3) seen=None
+t=219.2 W est=(299.8,-14.7) h=4.1 rem=13.3 lat=-0.00/wall v=6.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.3) seen=None
+t=220.2 W est=(299.8,-20.6) h=4.7 rem=7.4 lat=0.10/wall v=4.6 dl=6.7 dr=6.5 up=None bias=(-0.1,0.3) seen=None
+t=221.2 W est=(299.8,-25.0) h=4.5 rem=3.0 lat=-0.15/est v=2.8 dl=17.6 dr=14.5 up=None bias=(-0.2,0.3) seen=None
+LEG W -28 300 -> arrived None
+t=222.2 HOLD est=(300.2,-27.9) tel=(300.5,-28.2) h=4.7 fix=(-0.03515037593984971, 0.10620300751879656) v=(0.1,-1.3) bias=(-0.3,0.3)
+t=223.2 HOLD est=(300.0,-28.4) tel=(300.3,-28.7) h=4.6 fix=(-0.03477443609022599, -0.17612781954887224) v=(0.1,-0.1) bias=(-0.3,0.3)
+AT [300, -28] tel 300.6 -28.49 h 4.44 fix (0.03552631578947343, -0.17537593984962482) bias [-0.23298444006465155, 0.3506609537222428] t 223.8
+t=224.8 N est=(299.9,-27.9) h=4.4 rem=45.1 lat=0.14/est v=5.0 dl=25.4 dr=25.4 up=None bias=(-0.2,0.3) seen=None
+t=225.8 N est=(302.6,-27.8) h=4.5 rem=42.4 lat=0.24/est v=5.0 dl=19.3 dr=17.0 up=None bias=(-0.2,0.3) seen=None
+t=226.8 N est=(307.8,-28.1) h=4.8 rem=37.2 lat=-0.30/wall v=5.0 dl=6.3 dr=6.9 up=None bias=(-0.2,0.3) seen=None
+t=227.8 N est=(312.6,-27.7) h=4.4 rem=32.4 lat=-0.10/wall v=5.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=228.8 N est=(318.0,-27.9) h=4.8 rem=27.0 lat=-0.00/wall v=5.0 dl=6.6 dr=6.6 up=None bias=(-0.2,0.2) seen=None
+t=229.8 N est=(323.0,-28.3) h=4.3 rem=22.0 lat=-0.10/wall v=5.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=230.8 N est=(327.8,-28.3) h=4.5 rem=17.2 lat=-0.10/wall v=5.0 dl=6.5 dr=6.7 up=None bias=(-0.2,0.2) seen=None
+t=231.8 N est=(333.1,-27.9) h=4.7 rem=11.9 lat=0.10/wall v=5.0 dl=6.7 dr=6.5 up=None bias=(-0.2,0.1) seen=None

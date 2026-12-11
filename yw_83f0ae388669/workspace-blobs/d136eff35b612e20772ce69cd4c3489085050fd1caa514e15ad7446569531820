@@ -1,0 +1,12 @@
+# pilot-a flight record (A1, scene s10-px4-urban-gust-tuning)
+
+- Ep1: params MPC_THR_HOVER 0.6->0.4545, MPC_XY_VEL_I_ACC 0.4->1.2. takeoff + goto at 20 m speed 5 issued while
+  still climbing (h=12.6 m); hit a building at north 13.9 / east -59.4, sim 35.7 s -> crashed.
+  Learned: roofs reach 20-32 m (limit 22 m), perception is only 12 x 30-deg sectors (distance, rises_to).
+- Ep2: first nav attempt sent `velocity up=3` on the ground right after `takeoff`; the aircraft flipped (roll 180) and
+  never flew; episode timed out at 240 s of sim time (the limit counts from reset, idle time included).
+- Ep3, Ep4 (after reset): `takeoff`, `goto`, `velocity`, `ctbr`, `attitude`, `stick`, `path`, `return`, `turn` were
+  accepted but the aircraft stayed `landed` at height 0 (Ep4 telemetry pitch stuck near -63 deg after a
+  `velocity up=3` command); heading did not respond to `turn`. Not diagnosed. Not reached: gates G1/G2, goal.
+- tools/nav.py: sector-occupancy-grid + A* velocity navigator (never flown beyond climb).
+Verdict: not arrived. Resets used: 3 of 3.

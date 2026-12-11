@@ -1,0 +1,32 @@
+import json, subprocess, time, threading, sys
+GOAL = {"A1": (192.0, -26.0), "H1": (192.0, 26.0)}
+phase = {"A1": "cruise", "H1": "cruise"}
+def sh(*a):
+    return subprocess.run(["ht-role", *a], capture_output=True, text=True).stdout
+def fly(name, *a):
+    threading.Thread(target=sh, args=("fly", name, *map(str, a))).start()
+t0 = time.time()
+while time.time() - t0 < 60:
+    try:
+        d = json.loads(sh("aircraft"))
+    except Exception as e:
+        print("err", e); continue
+    if d.get("verdict"):
+        print("verdict", d["verdict"]); break
+    line = [d["sim_time"]]
+    for a in d["aircraft"]:
+        n = a["aircraft"]; g = GOAL[n]
+        dn, de = g[0] - a["north"], g[1] - a["east"]
+        dist = (dn * dn + de * de) ** 0.5
+        agl = a["agl_m"]
+        line += [n, phase[n], round(a["north"], 1), round(a["east"], 1), round(a["height"], 1), round(agl, 1), round(dist, 1), a["battery_percent"], a["state"]]
+        if phase[n] == "cruise" and dist < 4.0:
+            phase[n] = "drop"
+        if phase[n] == "drop":
+            if agl < 6.0:
+                fly(n, "land"); phase[n] = "land"
+            else:
+                k = 0.8
+                fly(n, "velocity", "--north", round(max(-3, min(3, k * dn)), 2), "--east", round(max(-3, min(3, k * de)), 2), "--up", -4.5 if agl > 9 else -3.0, "--seconds", 2)
+    print(*line, flush=True)
+    time.sleep(0.15)

@@ -1,0 +1,12 @@
+import sys, scan, logrun, air, pickle, numpy as np, time
+n, e, sp = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
+a = air.ac(); dist = np.hypot(n - a['north'], e - a['east'])
+air.cmd('goto', north=n, east=e, height=4.5, speed=sp)
+while True:
+    a = air.ac()
+    if (a.get('command') or {}).get('status') != 'running' or a['phase'] != 'flying': break
+    time.sleep(0.3)
+outs = scan.sweep((-90, 0, 90)); scan.summarize(outs)
+a = air.ac(); print(a['sim_time'], a['north'], a['east'], a['heading_deg'], a['obstacles'], a['phase'])
+pickle.dump(outs, open('/hutian/repo/fc/scans/sweep_%05.0f.pkl' % a['sim_time'], 'wb'))
+scan.gridmap([o['obs'] for o in outs] + [o['orange'] for o in outs], a['north'] - 15, a['north'] + 45, a['east'] - 50, a['east'] + 50, 1.0, marks=[(a['north'], a['east'], 'A')])

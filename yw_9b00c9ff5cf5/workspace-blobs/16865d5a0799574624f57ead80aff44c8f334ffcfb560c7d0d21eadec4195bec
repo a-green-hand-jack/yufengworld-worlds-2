@@ -1,0 +1,54 @@
+"""Fly R1 through G1..G4 on a pre/centre/post polyline, stepping lockstep time and watching cross-track error."""
+import json, math, subprocess, sys
+import numpy as np
+
+def sh(*a):
+    out = subprocess.run(["ht-role", *a], capture_output=True, text=True).stdout
+    return json.loads(out[out.index("{"):])
+
+fl = sh("flight")
+D = 3.0
+SPEED = float(sys.argv[1]) if len(sys.argv) > 1 else 3.0
+pts = []
+for g in fl["gates"]:
+    n, e, h = g["position"]
+    c, s = math.cos(math.radians(g["heading_deg"])), math.sin(math.radians(g["heading_deg"]))
+    pts += [(n - D * c, e - D * s, h), (n, e, h), (n + D * c, e + D * s, h)]
+pts.append((75.0, 0.0, 3.0))
+START = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+pts = pts[START:]
+P = np.array(pts)
+
+def state():
+    a = sh("aircraft"); r = a["aircraft"][0]
+    return a, r, np.array([r["north"], r["east"], r["height"]])
+
+def xtrack(p, poly):
+    best = 1e9
+    for a, b in zip(poly[:-1], poly[1:]):
+        t = np.clip(np.dot((p - a)[:2], (b - a)[:2]) / np.dot((b - a)[:2], (b - a)[:2]), 0, 1)
+        d = p - (a + t * (b - a))
+        # the tracker climbs faster than the segment slope: judge height only on level (gate) segments
+        best = min(best, np.linalg.norm(d if abs(a[2] - b[2]) < 1e-6 else np.append(d[:2], 0.0)))
+    return best
+
+a, r, p0 = state()
+poly = np.vstack([p0, P])
+cmd = ["fly", "R1", "path", "--speed", str(SPEED)]
+for q in pts:
+    cmd += ["--point", *(f"{v:.3f}" for v in q)]
+print(sh(*cmd))
+log = []
+while True:
+    ev = sh("step", "--seconds", "0.5")
+    a, r, p = state()
+    x = xtrack(p, poly)
+    rec = dict(t=a["sim_time"], n=r["north"], e=r["east"], h=r["height"], vn=r["velocity_north"], ve=r["velocity_east"], vu=r["velocity_up"], x=round(float(x), 2), st=r["state"], cmd=(r["command"] or {}).get("status"))
+    log.append(rec); print(rec, [e_["text"] for e_ in ev.get("events", [])], flush=True)
+    if a["verdict"] or r["state"] != "flying":
+        print("END", a["verdict"]); break
+    if x > 0.8:
+        print("ABORT hover", sh("fly", "R1", "hover")); break
+    if rec["cmd"] == "done" or ev.get("events"):
+        break
+json.dump(log, open(f"/hutian/repo/flight/track_from{START}.json", "w"))

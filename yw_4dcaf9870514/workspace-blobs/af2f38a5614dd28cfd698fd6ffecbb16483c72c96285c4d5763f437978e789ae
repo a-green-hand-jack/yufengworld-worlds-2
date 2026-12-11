@@ -1,0 +1,4 @@
+START ep2 sim 0.2 state landed pos 0.03 -0.09
+GATE approach [34.  26.9] normal [0.84 0.54] pre [27.3 22.6]
+ORANGE {'t': 13.2, 'pos': [27.49, 22.46, 4.42], 'bearing': 33.27857211286914, 'npx': 963, 'ndepth': 944}
+GATE refined [33.78 26.56] [0.77 0.63] hmid 4.34 w 5.35

@@ -1,0 +1,23 @@
+import sys, json, numpy as np, h
+# usage: leg.py N E H SPEED MAXSEC [tag]
+N,E,H,S,T = map(float, sys.argv[1:6]); tag = sys.argv[6] if len(sys.argv)>6 else 'leg'
+log = open('../log/track.jsonl','a')
+r = h.fly('goto','--north',N,'--east',E,'--height',H,'--speed',S)
+t0=None
+while True:
+    r = h.step(1.0)
+    a = h.ac()
+    if t0 is None: t0=a['sim_time']
+    st = a['sim_time']
+    cam = h.run('camera','A1','--pitch',0,'--yaw',0,'--output',f'../log/{tag}_{st:.0f}.jpg','--depth',f'../log/{tag}_{st:.0f}.npy')
+    d = np.load(f'../log/{tag}_{st:.0f}.npy'); d = np.where(d<=0, 99, d)
+    cen = d[:, 140:180]
+    up = cen[20:80].min(); mid = cen[80:100].min(); allmin = d[30:120, 100:220].min()
+    ob = {int(o['bearing_deg']): (o['distance'], o['rises_to']) for o in a['obstacles']}
+    rec = dict(h.brief(a), ob=ob, cen_up=float(up), cen_mid=float(mid), contacts=a['contacts'], roll=a['roll_deg'], pitch=a['pitch_deg'], cmd=a.get('command'), ev=r.get('events'))
+    log.write(json.dumps(rec)+'\n'); log.flush()
+    print(f"t={st:.1f} N={a['north']:.1f} E={a['east']:.1f} h={a['height']:.1f} v=({a['velocity_north']:.1f},{a['velocity_east']:.1f}) goal={a['goal']} ob0={ob.get(0)} ob90={ob.get(90)} ob270={ob.get(270)} up={up:.0f} mid={mid:.0f} con={len(a['contacts'])} ev={[e['text'] for e in r.get('events',[])]}", flush=True)
+    if a['state']!='flying' or a.get('verdict') or a['phase']!='flying': print(json.dumps(a)[:1500]); break
+    if mid < 12 or allmin < 8:
+        print('STOP obstacle ahead', mid, allmin); h.fly('hover'); break
+    if (a.get('command') or {}).get('status')=='done' or st-t0>=T: break

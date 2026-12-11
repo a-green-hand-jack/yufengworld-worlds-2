@@ -1,0 +1,105 @@
+{
+  "clock": "lockstep",
+  "wind": [
+    -1.4,
+    2.6,
+    0
+  ],
+  "disturbances": {
+    "ground_effect": 0.6,
+    "gust_amplitude": [
+      0,
+      0,
+      0
+    ],
+    "gust_frequency_hz": 0.35,
+    "gust_phase_rad": 0,
+    "mass_scale": 1,
+    "motor_tau_s": 0.02
+  },
+  "rules": {
+    "contest": false,
+    "crash_ends": true,
+    "crash_speed_m_s": 2.5,
+    "goal_radius_m": 2.5,
+    "height_limit_m": 8,
+    "low_battery_percent": 20,
+    "resets": 0,
+    "speed_limit_m_s": 7,
+    "time_limit_s": 110
+  },
+  "obstacles": [
+    {
+      "bottom": 0,
+      "east": [
+        -38.6,
+        -6.6
+      ],
+      "north": [
+        -6,
+        46
+      ],
+      "top": 13
+    },
+    {
+      "bottom": 0,
+      "east": [
+        6.6,
+        38.6
+      ],
+      "north": [
+        -6,
+        46
+      ],
+      "top": 13
+    },
+    {
+      "bottom": 0,
+      "east": [
+        -6.6,
+        1.4
+      ],
+      "north": [
+        7.2,
+        8.8
+      ],
+      "top": 13
+    },
+    {
+      "bottom": 0,
+      "east": [
+        -1.4,
+        6.6
+      ],
+      "north": [
+        15.2,
+        16.8
+      ],
+      "top": 13
+    },
+    {
+      "bottom": 0,
+      "east": [
+        -6.6,
+        1.4
+      ],
+      "north": [
+        23.2,
+        24.8
+      ],
+      "top": 13
+    },
+    {
+      "bottom": 0,
+      "east": [
+        -1.4,
+        6.6
+      ],
+      "north": [
+        31.2,
+        32.8
+      ],
+      "top": 13
+    }
+  ]
+}

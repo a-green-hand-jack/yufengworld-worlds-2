@@ -1,0 +1,11 @@
+# A1 flight notes (pilot-a)
+
+- Ep1 (default params except THR_HOVER 0.6 -> 0.4545 at t=64): reached N83 E-20 via
+  north along E=-66 to N~50, east along N~57 to E~-21, north along E~-19; crashed t=108.26
+  "hit an obstacle at 4 m height" (gust pushed it south/down into a building). No gate events seen.
+- Ep2: wasted. A takeoff interrupted at t=0.6 by a goto left A1 on the ground; repeated takeoff
+  commands never lifted it (params then: XY_P 1.4, XY_VEL_P 3.5, XY_VEL_I 1.2, XY_VEL_D 0.3,
+  Z_P 1.5, Z_VEL_P 8, Z_VEL_I 3, ROLL/PITCH_P 6.5, THR_HOVER 0.4545). Timed out at 240 s.
+- Next: after reset, takeoff alone and verify climb before handing to tools/nav.py; if it will
+  not climb, revert params. Velocity commands sank the aircraft in ep1; use goto.
+- clearance_up_m often reads 0.4 at ~6 m height (overhead structure or sensor artefact).

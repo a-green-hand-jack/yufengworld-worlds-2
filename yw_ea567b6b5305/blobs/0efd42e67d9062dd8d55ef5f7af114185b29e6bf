@@ -1,0 +1,16 @@
+"""Capture camera depth at given gimbal yaws, project to world points (N,E,H,Z), accumulate in a map file."""
+import json, subprocess, sys, os, numpy as np
+sys.path.insert(0, os.path.dirname(__file__))
+from proj import project
+MAP = os.environ.get('MAPFILE', '/hutian/repo/logs/map_points.npy')
+def sh(*a): return subprocess.run(a, capture_output=True, text=True, check=True).stdout
+def snap(pitch, yaw):
+    sh('ht-role', 'camera', 'A1', '--pitch', str(pitch), '--yaw', str(yaw), '--depth', '/tmp/cam/s.npy')
+    x = json.loads(sh('ht-role', 'aircraft'))['aircraft'][0]
+    pts = project(np.load('/tmp/cam/s.npy'), x)
+    old = np.load(MAP) if os.path.exists(MAP) else np.zeros((0, 4), np.float32)
+    np.save(MAP, np.concatenate([old, pts]))
+    return len(pts)
+if __name__ == '__main__':
+    pitch = float(os.environ.get('PITCH', 0))
+    for y in [float(y) for y in sys.argv[1:]] or [0]: snap(pitch, y)

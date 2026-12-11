@@ -1,0 +1,451 @@
+"""Closed-loop forest navigator for A1: depth mapping, gate detection, A* replanning, velocity pursuit."""
+import heapq, json, math, os, sys, time
+import numpy as np
+import client, jpegdec
+
+RES = 0.5
+N0, E0 = -80.0, -160.0
+GN, GE = 960, 640
+FX = 80.0
+CX, CY = 80.0, 45.0
+VMAX = float(os.environ.get('VMAX', 3.5))
+A_CMD = 2.0          # commanded acceleration limit, m/s^2
+A_DEC = 1.3          # deceleration assumed when planning speed before turns
+DT = 0.5
+H_FLY = 2.6
+GOAL = np.array([330.0, 0.0])
+OUT = os.environ.get('OUT', 'logs/ep')
+PRIOR = os.environ.get('PRIOR')      # json with gate estimates of an earlier episode
+
+uu, vv = np.meshgrid(np.arange(160), np.arange(90))
+XN = (uu - CX) / FX
+YN = (vv - CY) / FX
+
+
+def log(*a):
+    print(*a, flush=True)
+
+
+def rot_body(roll, pitch, yaw):
+    """Body (forward, right, down) -> world (north, east, down), angles in degrees."""
+    r, p, y = np.radians([roll, pitch, yaw])
+    cr, sr, cp, sp, cy, sy = math.cos(r), math.sin(r), math.cos(p), math.sin(p), math.cos(y), math.sin(y)
+    return np.array([[cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+                     [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+                     [-sp, cp * sr, cp * cr]])
+
+
+def project(depth, a, gyaw, gpitch=0.0):
+    """World points (north, east, height) of every depth pixel."""
+    Rb = rot_body(a['roll_deg'], a['pitch_deg'], a['heading_deg'])
+    Rg = rot_body(0.0, gpitch, gyaw)
+    z = depth
+    cam = np.stack([z, XN * z, YN * z], -1)          # camera axes: forward, right, down
+    w = cam @ (Rb @ Rg).T
+    off = Rb @ np.array([0.25, 0.0, 0.05])
+    return np.stack([a['north'] + off[0] + w[..., 0], a['east'] + off[1] + w[..., 1], a['height'] - off[2] - w[..., 2]], -1)
+
+
+def orange_mask(rgb):
+    r, g, b = [rgb[..., i].astype(int) for i in range(3)]
+    return (r > 150) & (g > 60) & (g < 185) & (b < 115) & (r - b > 75) & (r - g > 25)
+
+
+def dilate(m, k=1):
+    out = m.copy()
+    for dy in range(-k, k + 1):
+        for dx in range(-k, k + 1):
+            out |= np.roll(np.roll(m, dy, 0), dx, 1)
+    return out
+
+
+class Map:
+    def __init__(self):
+        self.L = np.zeros((GN, GE), np.float32)
+
+    def idx(self, n, e):
+        return (np.floor((np.asarray(n) - N0) / RES).astype(int), np.floor((np.asarray(e) - E0) / RES).astype(int))
+
+    def integrate(self, pts, depth, skip, cam_ne, hband):
+        valid = (depth > 0.4) & ~skip
+        dn, de = pts[..., 0] - cam_ne[0], pts[..., 1] - cam_ne[1]
+        rng = np.hypot(dn, de)
+        az = np.degrees(np.arctan2(de, dn))
+        band = valid & (pts[..., 2] > hband[0]) & (pts[..., 2] < hband[1]) & (rng < 24.0)
+        if not band.any():
+            return
+        azb = np.round(az[band]).astype(int) % 360
+        rb = np.minimum((rng[band] / RES).astype(int), 59)
+        hist = np.zeros((360, 60), np.int32)
+        np.add.at(hist, (azb, rb), 1)
+        pair = hist + np.concatenate([hist[:, 1:], np.zeros((360, 1), np.int32)], 1)
+        rc = (np.arange(60) + 0.5) * RES
+        need = np.maximum(3, 36.0 / np.maximum(rc, 1.0))[None, :]
+        hit = (pair >= need) & (hist > 0) & (rc[None, :] < 19.0)
+        seen = hist.sum(1) > 0
+        maxr = np.where(hist > 0, rc[None, :], 0).max(1)
+        first = np.where(hit, rc[None, :], 99.0).min(1)
+        free_to = np.minimum(np.where(first < 99, first - 0.8, maxr), 20.0)
+        for ab in np.nonzero(seen)[0]:
+            if free_to[ab] > 0.6:
+                rr = np.arange(0.3, free_to[ab], 0.35)
+                t = math.radians(ab)
+                i, j = self.idx(cam_ne[0] + rr * math.cos(t), cam_ne[1] + rr * math.sin(t))
+                self.L[i, j] -= 0.35
+        ha, hr = np.nonzero(hit)
+        if len(ha):
+            t = np.radians(ha)
+            i, j = self.idx(cam_ne[0] + rc[hr] * np.cos(t), cam_ne[1] + rc[hr] * np.sin(t))
+            np.add.at(self.L, (i, j), np.where(rc[hr] < 9.0, 1.6, 1.0) + 0.35)
+        np.clip(self.L, -2.0, 5.0, out=self.L)
+
+    def window(self, pos, half=56.0):
+        i0, j0 = self.idx(pos[0] - half, pos[1] - half)
+        i0, j0 = int(max(i0, 0)), int(max(j0, 0))
+        n = int(2 * half / RES)
+        return i0, j0, self.L[i0:i0 + n, j0:j0 + n] >= 1.0
+
+
+def disk_dilate(occ, rad_cells):
+    out = np.zeros_like(occ)
+    r = int(math.ceil(rad_cells))
+    H, W = occ.shape
+    for di in range(-r, r + 1):
+        for dj in range(-r, r + 1):
+            if di * di + dj * dj <= rad_cells * rad_cells + 0.01:
+                out[max(di, 0):H + min(di, 0), max(dj, 0):W + min(dj, 0)] |= occ[max(-di, 0):H + min(-di, 0), max(-dj, 0):W + min(-dj, 0)]
+    return out
+
+
+NB = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0), (-1, -1, 1.414), (-1, 1, 1.414), (1, -1, 1.414), (1, 1, 1.414)]
+
+
+def astar(cost, hard, s, g, max_exp=90000):
+    H, W = cost.shape
+    if not (0 <= g[0] < H and 0 <= g[1] < W):
+        return None
+    gs = np.full((H, W), np.inf)
+    par = np.full((H, W, 2), -1, np.int32)
+    gs[s] = 0.0
+    hq = [(math.hypot(s[0] - g[0], s[1] - g[1]), s)]
+    done = np.zeros((H, W), bool)
+    n_exp = 0
+    while hq:
+        f, c = heapq.heappop(hq)
+        if done[c]:
+            continue
+        done[c] = True
+        if abs(c[0] - g[0]) <= 1 and abs(c[1] - g[1]) <= 1:
+            path = [c]
+            while par[c][0] >= 0:
+                c = (int(par[c][0]), int(par[c][1]))
+                path.append(c)
+            return path[::-1]
+        n_exp += 1
+        if n_exp > max_exp:
+            return None
+        gc = gs[c]
+        for di, dj, w in NB:
+            ni, nj = c[0] + di, c[1] + dj
+            if 0 <= ni < H and 0 <= nj < W and not hard[ni, nj] and not done[ni, nj]:
+                ng = gc + w * cost[ni, nj]
+                if ng < gs[ni, nj]:
+                    gs[ni, nj] = ng
+                    par[ni, nj] = c
+                    heapq.heappush(hq, (ng + math.hypot(ni - g[0], nj - g[1]), (ni, nj)))
+    return None
+
+
+class Gate:
+    def __init__(self, k):
+        self.k, self.batches, self.passed, self.n_sign, self.fit, self.stage = k, [], False, None, None, 'approach'
+        self.prev_sd, self.crossed = None, False
+
+    def add(self, p, rng):
+        self.batches.append((float(np.median(rng)), np.column_stack([p, rng])))
+        self.batches = self.batches[-60:]
+
+    def refit(self, pos):
+        if not self.batches:
+            return
+        ref = self.fit['c'] if (self.fit and self.fit['good']) else (np.array(self.prior['c']) if hasattr(self, 'prior') else None)
+        if ref is not None and np.hypot(*(pos - ref)) < 10.0:
+            return                                   # close views are partial: keep the model fitted from further away
+        rmin = min(b[0] for b in self.batches if len(b[1]) >= 8) if any(len(b[1]) >= 8 for b in self.batches) else 1e9
+        sel = [b[1] for b in self.batches if b[0] <= max(1.3 * rmin, rmin + 2.0)]
+        p = np.concatenate(sel) if sel else np.zeros((0, 4))
+        if len(p) < 40:
+            p = np.concatenate([b[1] for b in self.batches])
+        if len(p) < 8:
+            return
+        med = np.median(p[:, :2], 0)
+        p = p[np.hypot(p[:, 0] - med[0], p[:, 1] - med[1]) < 7.0]
+        if len(p) < 8:
+            return
+        q = p[:, :2] - p[:, :2].mean(0)
+        w, v = np.linalg.eigh(q.T @ q / len(q))
+        u = v[:, 1]
+        s = q @ u
+        lo, hi = np.percentile(s, [4, 96])
+        c = p[:, :2].mean(0) + u * (lo + hi) / 2
+        hlo, hhi = np.percentile(p[:, 2], [4, 96])
+        n = np.array([-u[1], u[0]])
+        good = len(p) >= 40 and 3.5 < (hi - lo) < 9.0 and w[1] > 4 * w[0]
+        if self.n_sign is None and good and abs(n @ (c - pos)) > 3.0:
+            self.n_ref = n * np.sign(n @ (c - pos))
+            self.n_sign = 1
+        if self.n_sign is not None:
+            n = n * (1 if n @ self.n_ref >= 0 else -1)
+        else:
+            d = c - pos
+            n = d / (np.linalg.norm(d) + 1e-6)
+        self.fit = dict(c=c, u=u, n=n, width=float(hi - lo), hc=float((hlo + hhi) / 2), hlo=float(hlo), hhi=float(hhi), good=bool(good), npts=len(p))
+
+    def info(self):
+        f = self.fit
+        return None if f is None else dict(k=self.k, c=f['c'].round(2).tolist(), n=f['n'].round(3).tolist(), width=round(f['width'], 2),
+                                           hc=round(f['hc'], 2), hlo=round(f['hlo'], 2), hhi=round(f['hhi'], 2), good=f['good'], npts=f['npts'], passed=self.passed)
+
+
+def main():
+    os.makedirs(os.path.dirname(OUT) or '.', exist_ok=True)
+    lf = open(OUT + '.jsonl', 'a')
+    m = Map()
+    gates = []
+    if PRIOR and os.path.exists(PRIOR):
+        for k, gi in enumerate(json.load(open(PRIOR))['gates']):
+            g = Gate(k)
+            g.prior = gi
+            g.passed = bool(gi.get('passed')) and bool(os.environ.get('RESUME'))
+            g.n_ref, g.n_sign = np.array(gi['n']), 1
+            gates.append(g)
+    if os.environ.get('RESUME') and os.path.exists(OUT + '_map.npy'):
+        m.L = np.load(OUT + '_map.npy')
+    a, s = client.a1()
+    vcmd = np.zeros(2)
+    hfilt = a['height']
+    landing = False
+    cyc = 0
+    t_wall = time.time()
+    path_w = None
+    while True:
+        a, s = client.a1()
+        t = s['sim_time']
+        if s.get('phase') != 'flying' or s.get('verdict'):
+            log('END phase', s.get('phase'), 'verdict', json.dumps(s.get('verdict')))
+            break
+        if a['state'] != 'flying':
+            log('state', a['state'], 'arrived', a['arrived'], 't', t)
+            if a['state'] == 'landed' and t > 20:
+                break
+        pos = np.array([a['north'], a['east']])
+        vel = np.array([a['velocity_north'], a['velocity_east']])
+        hfilt += 0.4 * (a['height'] - hfilt)
+        if landing:
+            r = client.step(0.5)
+            if r.get('events'):
+                log('EV', json.dumps(r['events']))
+            log('landing t %.1f pos %.2f %.2f h %.2f state %s arrived %s' % (t, pos[0], pos[1], a['height'], a['state'], a['arrived']))
+            if a['state'] == 'landed' or a['arrived']:
+                break
+            continue
+        # ---- sense
+        hband = (max(0.9, hfilt - 1.5), hfilt + 1.4)
+        n_or = 0
+        for gy in ((-90.0, 0.0) if cyc % 2 else (90.0, 0.0)):
+            client.gimbal(pitch=0.0, yaw=gy)
+            d, ft = client.depth()
+            try:
+                rgb = jpegdec.decode(client._raw('/member/camera/A1.jpg')[0])
+                om = orange_mask(rgb)
+            except Exception as ex:
+                log('jpeg fail', ex)
+                om = np.zeros((90, 160), bool)
+            pts = project(d, a, gy)
+            omd = dilate(om, 2)
+            m.integrate(pts, d, omd, pos, hband)
+            sel = om & (d > 0.5) & (d < 37.0)
+            n_or += int(sel.sum())
+            if sel.sum() >= 6:
+                gp = pts[sel]
+                rg = np.hypot(gp[:, 0] - pos[0], gp[:, 1] - pos[1])
+                med = np.median(gp[:, :2], 0)
+                keep = np.hypot(gp[:, 0] - med[0], gp[:, 1] - med[1]) < 9.0
+                gp, rg = gp[keep], rg[keep]
+                tgt = None
+                for g in gates:
+                    c = g.fit['c'] if g.fit else (np.array(g.prior['c']) if hasattr(g, 'prior') else None)
+                    if c is not None and np.hypot(*(med - c)) < 16.0:
+                        tgt = g
+                if tgt is None and len(gp) >= 8:
+                    tgt = Gate(len(gates))
+                    gates.append(tgt)
+                    log('NEW GATE', tgt.k, 'near', med.round(1).tolist(), 't', t)
+                if tgt is not None:
+                    tgt.add(gp, rg)
+        for g in gates:
+            if not g.passed:
+                g.refit(pos)
+        # ---- choose target
+        cur = next((g for g in gates if not g.passed and (g.fit or hasattr(g, 'prior'))), None)
+        h_t = H_FLY
+        final = False
+        f = None
+        if cur is not None:
+            f = cur.fit
+            if f is None or (not f['good'] and hasattr(cur, 'prior')):
+                pr = cur.prior
+                pn = np.array(pr['n'])
+                f = dict(c=np.array(pr['c']), n=pn, u=np.array([-pn[1], pn[0]]), width=pr['width'], hc=pr['hc'], hlo=pr['hlo'], hhi=pr['hhi'], good=True)
+            c, n = f['c'], f['n']
+            sd = float(n @ (pos - c))                         # signed distance past the gate plane
+            lat = float(abs((pos - c) @ np.array([-n[1], n[0]])))
+            if cur.prev_sd is not None and cur.prev_sd < 0.0 <= sd:
+                inside = lat < f['width'] / 2 - 0.4 and f['hlo'] + 0.3 < hfilt < f['hhi'] - 0.3
+                log('GATE', cur.k, 'plane crossed t', t, 'lat', round(lat, 2), 'h', round(hfilt, 2), 'inside', inside, json.dumps(cur.info()))
+                cur.crossed = cur.crossed or inside
+            cur.prev_sd = sd
+            if cur.stage == 'approach' and ((np.hypot(*(pos - (c - 5.0 * n))) < 1.5) or (-7.0 < sd < -1.0 and lat < 1.0)) and f['good']:
+                cur.stage = 'through'
+                log('GATE', cur.k, 'through from', pos.round(1).tolist(), json.dumps(cur.info()))
+            if cur.stage == 'through' and sd > 3.0 and cur.crossed:
+                cur.passed = True
+                log('GATE', cur.k, 'PASSED t', t, 'lat', round(lat, 2), json.dumps(cur.info()))
+                continue
+            if cur.stage == 'through' and sd > 3.0 and not cur.crossed:
+                cur.stage = 'approach'
+                log('GATE', cur.k, 'missed the opening, going round again')
+            target = c + 5.0 * n if cur.stage == 'through' else c - 5.0 * n
+            if np.hypot(*(pos - c)) < 16.0:
+                h_t = float(np.clip(f['hc'], 1.6, 8.0))
+        else:
+            target = GOAL
+            final = True
+        # ---- plan
+        dvec = target - pos
+        dist = float(np.hypot(*dvec))
+        sub = target if dist < 45.0 else pos + dvec / dist * 45.0
+        i0, j0, occ = m.window(pos)
+        occ = occ.copy()
+        if f is not None and f['good']:           # open the gate's corridor, wall off the plane beside it
+            gi, gj = np.meshgrid(np.arange(occ.shape[0]), np.arange(occ.shape[1]), indexing='ij')
+            rn, re = (gi + 0.5 + i0) * RES + N0 - f['c'][0], (gj + 0.5 + j0) * RES + E0 - f['c'][1]
+            gsd = rn * f['n'][0] + re * f['n'][1]
+            glat = np.abs(-rn * f['n'][1] + re * f['n'][0])
+            occ[(np.abs(gsd) < 3.0) & (glat < f['width'] / 2 - 0.9)] = False
+            occ[(np.abs(gsd) < 0.45) & (glat >= f['width'] / 2 - 0.3) & (glat < f['width'] / 2 + 10.0)] = True
+        hard = disk_dilate(occ, 1.0)
+        b1 = disk_dilate(occ, 3.0)          # 1.5 m
+        b2 = disk_dilate(occ, 5.0)          # 2.5 m
+        b3 = disk_dilate(occ, 7.0)          # 3.5 m
+        cost = 1.0 + 60.0 * b1 + 6.0 * b2 + 1.5 * b3
+        sc = (int((pos[0] - N0) / RES) - i0, int((pos[1] - E0) / RES) - j0)
+        gc = (int((sub[0] - N0) / RES) - i0, int((sub[1] - E0) / RES) - j0)
+        hard_s = hard.copy()
+        hard_s[max(sc[0] - 3, 0):sc[0] + 4, max(sc[1] - 3, 0):sc[1] + 4] = False
+        if hard_s[gc] or b1[gc]:
+            fi, fj = np.nonzero(~b1)
+            k = np.argmin((fi - gc[0]) ** 2 + (fj - gc[1]) ** 2)
+            gc = (int(fi[k]), int(fj[k]))
+        path = astar(cost, hard_s, sc, gc)
+        dmin = 99.0
+        oi, oj = np.nonzero(occ)
+        if len(oi):
+            dmin = float(np.min(np.hypot((oi + 0.5 + i0) * RES + N0 - pos[0], (oj + 0.5 + j0) * RES + E0 - pos[1])))
+        if path is None or len(path) < 2:
+            vdes = np.zeros(2)
+            path_w = None
+            log('NO PATH t %.1f pos %s target %s' % (t, pos.round(1).tolist(), np.round(target, 1).tolist()))
+        else:
+            pw = np.array([[(i + 0.5 + i0) * RES + N0, (j + 0.5 + j0) * RES + E0] for i, j in path])
+            pw[0] = pos
+            seg = np.hypot(*np.diff(pw, axis=0).T)
+            sarr = np.concatenate([[0], np.cumsum(seg)])
+            total = sarr[-1]
+
+            def at(sq):
+                sq = min(max(sq, 0.0), total)
+                return np.array([np.interp(sq, sarr, pw[:, 0]), np.interp(sq, sarr, pw[:, 1])])
+            speed = float(np.hypot(*vel))
+            look = 2.0 + 0.7 * speed
+            while look > 0.9:                                       # keep the pursuit line clear of inflated cells
+                lp = at(look)
+                ok = True
+                for fr in np.linspace(0, 1, int(look / 0.3) + 2):
+                    q = pos + fr * (lp - pos)
+                    ii, jj = int((q[0] - N0) / RES) - i0, int((q[1] - E0) / RES) - j0
+                    if b1[ii, jj] and np.hypot(*(q - pos)) > 1.2:
+                        ok = False
+                        break
+                if ok:
+                    break
+                look *= 0.7
+            lp = at(look)
+            dirv = lp - pos
+            dirv = dirv / (np.linalg.norm(dirv) + 1e-6)
+            vlim = VMAX
+            for sq in (1.5, 3.0, 5.0, 7.5, 10.0, 13.0):
+                if sq + 0.5 > total:
+                    break
+                d1 = at(sq) - pos
+                d2 = at(min(sq + 3.0, total)) - at(sq)
+                ang = math.degrees(math.acos(float(np.clip(d1 @ d2 / (np.linalg.norm(d1) * np.linalg.norm(d2) + 1e-6), -1, 1))))
+                vt = max(1.0, VMAX * math.cos(math.radians(min(ang, 85.0))) ** 1.5)
+                vlim = min(vlim, math.sqrt(vt * vt + 2 * A_DEC * sq))
+            vlim = min(vlim, max(0.8, 0.9 + 1.1 * (dmin - 1.3)))
+            if final and dist < 45.0:
+                vlim = min(vlim, max(0.25, 0.7 * total))
+            if cur is not None and cur.stage == 'through':
+                vlim = min(vlim, 2.5)
+            if cur is not None and cur.stage == 'approach':          # brake early for the turn into the gate axis
+                ca = float(np.clip(dirv @ f['n'], 0.0, 1.0))
+                vt = max(0.8, 2.5 * ca ** 2)
+                vlim = min(vlim, math.sqrt(vt * vt + 2 * A_DEC * max(total - 0.5, 0.0)))
+            if f is not None and np.hypot(*(pos - f['c'])) < 7.0 and abs(hfilt - h_t) > 0.7 and not cur.crossed:
+                vlim = min(vlim, 0.3)
+            vdes = dirv * vlim
+            path_w = pw
+        dv = vdes - vcmd
+        nd = float(np.linalg.norm(dv))
+        if nd > A_CMD * DT:
+            dv *= A_CMD * DT / nd
+        vcmd = vcmd + dv
+        up = float(np.clip(0.9 * (h_t - hfilt), -0.8, 0.8))
+        if final and dist < 0.7 and np.hypot(*vel) < 0.6:
+            log('AT GOAL t %.1f pos %s -> land' % (t, pos.round(2).tolist()))
+            client.cmd('land')
+            landing = True
+            continue
+        client.cmd('velocity', north=float(vcmd[0]), east=float(vcmd[1]), up=up, seconds=1.5)
+        r = client.step(DT)
+        if r.get('events'):
+            log('EV', json.dumps(r['events']))
+        rec = dict(t=t, pos=pos.round(2).tolist(), h=round(a['height'], 2), vel=vel.round(2).tolist(), vcmd=vcmd.round(2).tolist(), dmin=round(dmin, 2),
+                   target=np.round(target, 1).tolist(), n_or=n_or, roll=a['roll_deg'], pitch=a['pitch_deg'], gates=[g.info() for g in gates],
+                   obst=[(o['bearing_deg'], o['distance']) for o in a['obstacles']], batt=a['battery_percent'])
+        lf.write(json.dumps(rec) + '\n')
+        lf.flush()
+        cyc += 1
+        if cyc % 5 == 0:
+            log('t %.1f pos %.1f %.1f h %.2f v %.2f cmd %.2f dmin %.1f tgt %s or %d gates %s wall %.0f' % (
+                t, pos[0], pos[1], hfilt, np.hypot(*vel), np.hypot(*vcmd), dmin, np.round(target, 1).tolist(), n_or,
+                json.dumps([(g.k, g.stage, g.passed, g.info() and g.info()['c'], g.info() and g.info()['width']) for g in gates]), time.time() - t_wall))
+        if cyc % 5 == 0:
+            np.save(OUT + '_map.npy', m.L)
+            json.dump(dict(gates=[g.info() or dict(g.prior, passed=g.passed) for g in gates if g.fit or hasattr(g, 'prior')]), open(OUT + '_gates.json', 'w'))
+        if os.path.exists('STOP'):
+            log('STOP file: hover and exit')
+            client.cmd('hover')
+            break
+        if int(os.environ.get('MAXCYC', 100000)) <= cyc:
+            client.cmd('velocity', north=0.0, east=0.0, up=0.0, seconds=5.0)
+            break
+    np.save(OUT + '_map.npy', m.L)
+    json.dump(dict(gates=[g.info() or dict(g.prior, passed=g.passed) for g in gates if g.fit or hasattr(g, 'prior')]), open(OUT + '_gates.json', 'w'))
+    a, s = client.a1()
+    log('FINAL', json.dumps(dict(t=s['sim_time'], phase=s.get('phase'), verdict=s.get('verdict'), state=a['state'], arrived=a['arrived'],
+                                 pos=[a['north'], a['east'], a['height']], dgoal=a['distance_to_goal'])))
+
+
+if __name__ == '__main__':
+    main()

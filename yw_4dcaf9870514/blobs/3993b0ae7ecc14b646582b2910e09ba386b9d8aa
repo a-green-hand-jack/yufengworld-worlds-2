@@ -1,0 +1,99 @@
+"""Minimal baseline JPEG decoder (no PIL in this sandbox). Returns HxWx3 uint8 RGB."""
+import numpy as np
+
+_ZZ = [0,1,8,16,9,2,3,10,17,24,32,25,18,11,4,5,12,19,26,33,40,48,41,34,27,20,13,6,7,14,21,28,35,42,49,56,57,50,43,36,29,22,15,23,30,37,44,51,58,59,52,45,38,31,39,46,53,60,61,54,47,55,62,63]
+_C = np.array([[(np.sqrt(1/8) if u == 0 else 0.5) * np.cos((2*x+1)*u*np.pi/16) for u in range(8)] for x in range(8)])
+
+def decode(data):
+    i = 2; qt = {}; ht = {}; comps = []; ri = 0
+    while True:
+        assert data[i] == 0xFF, hex(data[i])
+        m = data[i+1]; L = int.from_bytes(data[i+2:i+4], 'big'); seg = data[i+4:i+2+L]
+        if m == 0xDB:
+            j = 0
+            while j < len(seg):
+                pq, tq = seg[j] >> 4, seg[j] & 15; j += 1
+                if pq: t = [int.from_bytes(seg[j+2*k:j+2*k+2], 'big') for k in range(64)]; j += 128
+                else: t = list(seg[j:j+64]); j += 64
+                q = np.zeros(64); q[_ZZ] = t; qt[tq] = q
+        elif m == 0xC0:
+            H = int.from_bytes(seg[1:3], 'big'); W = int.from_bytes(seg[3:5], 'big')
+            for k in range(seg[5]):
+                c = seg[6+3*k:9+3*k]; comps.append({'id': c[0], 'h': c[1] >> 4, 'v': c[1] & 15, 'q': c[2]})
+        elif m == 0xC4:
+            j = 0
+            while j < len(seg):
+                tc, th = seg[j] >> 4, seg[j] & 15; counts = seg[j+1:j+17]; j += 17
+                table = {}; code = 0
+                for ln in range(1, 17):
+                    for _ in range(counts[ln-1]):
+                        table[(ln, code)] = seg[j]; j += 1; code += 1
+                    code <<= 1
+                ht[(tc, th)] = table
+        elif m == 0xDD:
+            ri = int.from_bytes(seg[0:2], 'big')
+        elif m == 0xDA:
+            for k in range(seg[0]):
+                cid, tt = seg[1+2*k], seg[2+2*k]
+                for c in comps:
+                    if c['id'] == cid: c['dc'] = ht[(0, tt >> 4)]; c['ac'] = ht[(1, tt & 15)]
+            i += 2 + L; break
+        i += 2 + L
+    # entropy data: unstuff
+    raw = bytearray(); k = i; n = len(data)
+    while k < n:
+        b = data[k]
+        if b == 0xFF:
+            nb = data[k+1]
+            if nb == 0: raw.append(0xFF); k += 2; continue
+            if 0xD0 <= nb <= 0xD7: k += 2; continue  # restart markers handled only if ri == 0
+            break
+        raw.append(b); k += 1
+    assert ri == 0, 'restart intervals unsupported'
+    bits = int.from_bytes(bytes(raw), 'big'); nbits = len(raw) * 8; pos = [0]
+    def getbits(nn):
+        if nn == 0: return 0
+        p = pos[0]; pos[0] = p + nn
+        return (bits >> (nbits - p - nn)) & ((1 << nn) - 1)
+    def huff(table):
+        code = 0
+        for ln in range(1, 17):
+            code = (code << 1) | getbits(1)
+            v = table.get((ln, code))
+            if v is not None: return v
+        raise ValueError('bad huffman code')
+    def ext(v, t):
+        return v if v >= (1 << (t - 1)) else v - (1 << t) + 1
+    hmax = max(c['h'] for c in comps); vmax = max(c['v'] for c in comps)
+    mw, mh = 8 * hmax, 8 * vmax; nx, ny = -(-W // mw), -(-H // mh)
+    planes = [np.zeros((ny * c['v'] * 8, nx * c['h'] * 8)) for c in comps]; pred = [0] * len(comps)
+    for my in range(ny):
+        for mx in range(nx):
+            for ci, c in enumerate(comps):
+                for by in range(c['v']):
+                    for bx in range(c['h']):
+                        blk = np.zeros(64)
+                        t = huff(c['dc']); pred[ci] += ext(getbits(t), t) if t else 0; blk[0] = pred[ci]
+                        kk = 1
+                        while kk < 64:
+                            rs = huff(c['ac']); r, s = rs >> 4, rs & 15
+                            if s == 0:
+                                if r == 15: kk += 16; continue
+                                break
+                            kk += r; blk[_ZZ[kk]] = ext(getbits(s), s); kk += 1
+                        blk = (blk * qt[c['q']]).reshape(8, 8)
+                        y0 = (my * c['v'] + by) * 8; x0 = (mx * c['h'] + bx) * 8
+                        planes[ci][y0:y0+8, x0:x0+8] = _C @ blk @ _C.T + 128
+    full = []
+    for c, p in zip(comps, planes):
+        p = np.repeat(np.repeat(p, vmax // c['v'], 0), hmax // c['h'], 1)[:H, :W]; full.append(p)
+    if len(full) == 1:
+        g = np.clip(full[0], 0, 255).astype(np.uint8); return np.stack([g, g, g], -1)
+    Y, Cb, Cr = full[0], full[1] - 128, full[2] - 128
+    rgb = np.stack([Y + 1.402 * Cr, Y - 0.344136 * Cb - 0.714136 * Cr, Y + 1.772 * Cb], -1)
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+def write_ppm(rgb, path, scale=1):
+    if scale > 1: rgb = np.repeat(np.repeat(rgb, scale, 0), scale, 1)
+    with open(path, 'wb') as f:
+        f.write(b'P6 %d %d 255\n' % (rgb.shape[1], rgb.shape[0])); f.write(rgb.tobytes())

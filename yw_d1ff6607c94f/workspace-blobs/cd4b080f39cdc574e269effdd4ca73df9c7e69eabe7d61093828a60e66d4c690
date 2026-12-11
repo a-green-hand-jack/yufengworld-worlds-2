@@ -1,0 +1,15 @@
+import json,subprocess,sys
+def sh(*a): return json.loads(subprocess.check_output(list(a)))
+def st():
+    a=sh('ht-role','aircraft'); return a,a['aircraft'][0]
+def ring(x): return {int(o['bearing_deg']):o['distance'] for o in x['obstacles']}
+def go(n,e,h,sp,sec):
+    r=sh('ht-role','fly','A1','goto','--north',str(n),'--east',str(e),'--height',str(h),'--speed',str(sp),'--step-seconds',str(sec))
+    return r
+if __name__=='__main__':
+    n,e,h,sp,sec,cnt=map(float,sys.argv[1:7])
+    for i in range(int(cnt)):
+        r=go(n,e,h,sp,sec); a,x=st()
+        rg=ring(x)
+        print('t%.0f N%.1f E%.1f H%.1f v(%.1f,%.1f) hd%.0f'%(a['sim_time'],x['north'],x['east'],x['height'],x['velocity_north'],x['velocity_east'],x['heading_deg']),'ring0/90/180/270',[rg.get(b) for b in (0,90,180,270)],'diag',[rg.get(b) for b in (30,60,120,150)],r['events'],x['contacts'],'up',x['clearance_up_m'])
+        if r['events'] or x['contacts']: break

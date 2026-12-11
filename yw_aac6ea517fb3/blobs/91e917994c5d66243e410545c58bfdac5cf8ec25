@@ -1,0 +1,48 @@
+"""Depth image -> world points (north, east, height)."""
+import numpy as np
+
+FX = FY = 160.0
+CX, CY = 160.0, 90.0
+W, H = 320, 180
+_u, _v = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
+_XR = (_u - CX) / FX          # right per unit depth
+_YD = (_v - CY) / FY          # down per unit depth
+
+
+def _rz(a):
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+def _ry(a):
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+
+def _rx(a):
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+
+
+def cam_rotation(heading, pitch, roll, cam_yaw, cam_pitch):
+    """World(NED) <- camera(FRD); angles in degrees, pitch positive nose up."""
+    r = np.radians
+    return _rz(r(heading)) @ _ry(r(pitch)) @ _rx(r(roll)) @ _rz(r(cam_yaw)) @ _ry(r(cam_pitch))
+
+
+def unit_rays(R):
+    """Per-pixel world NED direction per unit of Z-depth, shape (H, W, 3)."""
+    v = np.stack([np.ones_like(_XR), _XR, _YD], axis=-1)
+    return v @ R.T.astype(np.float32)
+
+
+def points(depth, st, cam_yaw, cam_pitch):
+    R = cam_rotation(st['heading_deg'], st['pitch_deg'], st['roll_deg'], cam_yaw, cam_pitch)
+    rays = unit_rays(R)
+    p = rays * depth[..., None]
+    Rb = cam_rotation(st['heading_deg'], st['pitch_deg'], st['roll_deg'], 0, 0)
+    off = Rb @ np.array([0.25, 0.0, 0.05])
+    n = st['north'] + off[0] + p[..., 0]
+    e = st['east'] + off[1] + p[..., 1]
+    h = st['height'] - off[2] - p[..., 2]
+    return n, e, h, rays

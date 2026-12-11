@@ -1,0 +1,22 @@
+"""Advance the lockstep clock by S seconds (waiting on the barrier through ht-resource wait), then show state."""
+import sys, json, subprocess
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True).stdout
+S = float(sys.argv[1])
+t0 = json.loads(sh("ht-role", "aircraft"))["sim_time"]
+r = json.loads(sh("ht-role", "step", "--seconds", str(S)))
+print("step:", json.dumps(r)[:600])
+n = 0
+while r.get("waiting_for") and n < 6:
+    w = sh("ht-resource", "wait", "--timeout", "45")
+    try:
+        wj = json.loads(w)
+        for x in wj.get("around", []):
+            print("AROUND", x.get("origin"), x.get("kind"), x.get("number"), (x.get("body") or "")[:1500])
+        if wj.get("woke") == "turn-ending": print("TURN ENDING")
+    except Exception:
+        print(w[:500])
+    t = json.loads(sh("ht-role", "aircraft"))["sim_time"]
+    if t >= t0 + S - 0.03: break
+    n += 1
+print(sh("sh", "-c", "ht-role aircraft | python3 /hutian/repo/tools/st.py"))

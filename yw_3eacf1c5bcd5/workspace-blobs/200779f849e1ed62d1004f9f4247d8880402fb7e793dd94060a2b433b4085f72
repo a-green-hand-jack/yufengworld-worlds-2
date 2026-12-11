@@ -1,0 +1,2 @@
+{"phase":"flying","verdict":null,"sim_time":10.6,"aircraft":{"state":"flying","agl_m":0.6,"velocity_north":0.26,"velocity_east":-0.12,"velocity_up":-0.43,"distance_to_goal":0.4}}
+{"phase":"flying","verdict":null,"sim_time":11.9,"aircraft":{"state":"flying","arrived":false,"agl_m":0.3,"velocity_north":0.18,"velocity_east":-0.08,"velocity_up":-0.3,"distance_to_goal":0.3}}

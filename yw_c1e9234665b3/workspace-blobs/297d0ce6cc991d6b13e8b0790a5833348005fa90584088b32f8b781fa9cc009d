@@ -1,0 +1,68 @@
+"""Capture camera + state for R1, detect orange gate frames, report in world frame."""
+import json, subprocess, sys, numpy as np
+
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True).stdout
+
+def state():
+    return json.loads(sh('ht-role', 'aircraft'))
+
+def see(tag='x', pitch=0.0, yaw=0.0):
+    sh('ht-role', 'camera', 'R1', '--pitch', str(pitch), '--yaw', str(yaw),
+       '--output', f'/tmp/cam/{tag}.jpg', '--depth', f'/tmp/cam/{tag}.npy')
+    st = state(); a = st['aircraft'][0]
+    d = np.load(f'/tmp/cam/{tag}.npy')
+    dd = np.where(d > 0.3, d, np.nan)
+    m = np.zeros(d.shape, bool)
+    for w in (10, 20, 40, 80):
+        for ax in (0, 1):
+            a1 = np.roll(dd, w, axis=ax); a2 = np.roll(dd, -w, axis=ax)
+            t = (a1 - dd > 1.2) & (a2 - dd > 1.2)
+            if ax == 0: t[:w] = False; t[-w:] = False
+            else: t[:, :w] = False; t[:, -w:] = False
+            m |= t
+    m &= (d > 1.0) & (d < 45)
+    ys, xs = np.nonzero(m)
+    out = {'t': st['sim_time'], 'pos': [a['north'], a['east'], a['height']], 'hdg': a['heading_deg'],
+           'vel': [a['velocity_north'], a['velocity_east'], a['velocity_up']], 'state': a['state'], 'gates': []}
+    if len(xs) < 20:
+        return out, a
+    z = d[ys, xs]; x = (xs - 320) / 320 * z; y = (ys - 180) / 320 * z
+    # camera gimbal pitch (up +) and yaw (right +), then body heading (attitude assumed level)
+    def Rz(t): c, s_ = np.cos(t), np.sin(t); return np.array([[c, -s_, 0], [s_, c, 0], [0, 0, 1]])
+    def Ry(t): c, s_ = np.cos(t), np.sin(t); return np.array([[c, 0, s_], [0, 1, 0], [-s_, 0, c]])
+    def Rx(t): c, s_ = np.cos(t), np.sin(t); return np.array([[1, 0, 0], [0, c, -s_], [0, s_, c]])
+    rad = np.radians
+    R = Rz(rad(a['heading_deg'])) @ Ry(rad(a['pitch_deg'])) @ Rx(rad(a['roll_deg'])) @ Rz(rad(yaw)) @ Ry(rad(pitch))
+    W = np.c_[z, x, y] @ R.T
+    hd = rad(a['heading_deg'] + yaw)
+    N = a['north'] + W[:, 0]; E = a['east'] + W[:, 1]; H = a['height'] - W[:, 2]
+    P = np.c_[N, E, H]
+    # cluster by depth (gates at different ranges)
+    order = np.argsort(z); zs = z[order]; cuts = np.nonzero(np.diff(zs) > 0.8)[0]
+    groups = np.split(order, cuts + 1)
+    for gidx in groups:
+        if len(gidx) < 150: continue
+        p = P[gidx]
+        lo = np.percentile(p, 2, axis=0); hi = np.percentile(p, 98, axis=0)
+        c = (lo + hi) / 2
+        # normal from horizontal PCA of the points
+        q = p[:, :2] - p[:, :2].mean(0)
+        w, v = np.linalg.eigh(q.T @ q)
+        along = v[:, 1]; nrm = np.array([-along[1], along[0]])
+        if nrm @ np.array([np.cos(hd), np.sin(hd)]) < 0: nrm = -nrm
+        width = np.percentile(q @ along, 98) - np.percentile(q @ along, 2)
+        out['gates'].append({'n': len(gidx), 'centre': np.round(c, 2).tolist(), 'range': round(float(np.median(z[gidx])), 1),
+                             'width': round(float(width), 2), 'hlo': round(float(lo[2]), 2), 'hhi': round(float(hi[2]), 2),
+                             'normal_hdg': round(float(np.degrees(np.arctan2(nrm[1], nrm[0])) % 360), 1),
+                             'px': [int(xs[gidx].min()), int(xs[gidx].max()), int(ys[gidx].min()), int(ys[gidx].max())]})
+    return out, a
+
+if __name__ == '__main__':
+    tag = sys.argv[1] if len(sys.argv) > 1 else 'x'
+    pitch = float(sys.argv[2]) if len(sys.argv) > 2 else 0.0
+    yaw = float(sys.argv[3]) if len(sys.argv) > 3 else 0.0
+    o, a = see(tag, pitch, yaw)
+    print(json.dumps(o))
+    print('obst', [(x['bearing_deg'], x['distance'], x['rises_to']) for x in a['obstacles']])
+    print('clr', a['clearance_up_m'], a['clearance_down_m'], 'agl', a['agl_m'], 'rp', a['roll_deg'], a['pitch_deg'])

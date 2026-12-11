@@ -1,0 +1,108 @@
+import argparse
+import json
+import math
+import subprocess
+
+import numpy as np
+
+
+def role(*args):
+    values = [f'{value:.6f}' if isinstance(value, (float, np.floating)) else str(value) for value in args]
+    return json.loads(subprocess.check_output(['ht-role', *values]))
+
+
+def limit(vector, maximum):
+    return vector * min(1, maximum / max(0.001, np.linalg.norm(vector)))
+
+
+def route(flight):
+    groups = {}
+    for box in flight['obstacles']:
+        groups.setdefault(tuple(box['north']), []).append(box['east'])
+    sides = groups.pop(max(groups, key=lambda span: span[1] - span[0]))
+    west, east = sorted(sides)[0][1], sorted(sides)[1][0]
+    walls = []
+    for span, blocks in sorted(groups.items()):
+        edges = [west, *[edge for block in sorted(blocks) for edge in block], east]
+        openings = [(left, right) for left, right in zip(edges[::2], edges[1::2]) if right > left]
+        if openings:
+            left, right = max(openings, key=lambda gap: gap[1] - gap[0])
+            walls.append((*span, (left + right) / 2))
+    return walls
+
+
+def see(plane, index, save_rgb):
+    yaw = np.clip((180 - plane['heading_deg']) % 360 - 180, -90, 90)
+    args = ['camera', 'A1', '--yaw', yaw, '--pitch', 0, '--depth', '/tmp/front.npy']
+    if save_rgb:
+        args.extend(['--output', f'records/leg-{index:02}.jpg'])
+    role(*args)
+    depth = np.load('/tmp/front.npy')
+    band = depth[171:190, 308:333]
+    valid = band[band > 0]
+    return round(float(np.median(valid)), 2) if len(valid) > band.size / 2 else None
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--leg', type=int, default=0)
+    parser.add_argument('--stop', type=int, default=9)
+    options = parser.parse_args()
+    flight = role('flight')
+    gates = route(flight)
+    points = [np.array([north, center]) for entry, exit_n, center in gates
+              for north in (entry - 2.9, exit_n + 2.9)]
+    points.append(np.array(flight['your_aircraft']['A1']['goal']))
+    index = options.leg
+    bias = np.zeros(2)
+    filtered = None
+    previous_command = None
+    last_image = None
+    while index < min(options.stop, len(points)):
+        state = role('aircraft')
+        plane = state['aircraft'][0]
+        position = np.array([plane['north'], plane['east']])
+        velocity = np.array([plane['velocity_north'], plane['velocity_east']])
+        filtered = velocity if filtered is None else 0.8 * velocity + 0.2 * filtered
+        offset = points[index] - position
+        if state['phase'] != 'flying' or state['sim_time'] > 85:
+            raise RuntimeError(state)
+        if np.linalg.norm(offset) < (0.55 if index == len(points) - 1 else 0.95):
+            index += 1
+            continue
+        crossing = index < 8 and index % 2 == 1
+        depth = see(plane, index, last_image != index) if crossing or last_image != index else None
+        last_image = index
+        if previous_command is not None:
+            bias = np.clip(0.96 * bias + 0.07 * (previous_command - filtered), -0.65, 0.65)
+        command = limit(1.25 * offset - 0.32 * filtered + bias, 3.8)
+        if crossing and depth is not None and depth < 2.3 and command[0] > 0:
+            command[0] = min(command[0], max(0, depth - 1.2))
+        for hit in plane['obstacles']:
+            distance = hit['distance']
+            if distance >= 2.5 or hit['rises_to'] < plane['height'] - 0.7:
+                continue
+            angle = math.radians(hit['bearing_deg'])
+            direction = np.array([math.cos(angle), math.sin(angle)])
+            excess = command @ direction - max(0, 1.5 * (distance - 1.15))
+            command -= max(0, excess) * direction
+        if plane['contacts']:
+            raise RuntimeError(('unexpected radar contact', plane['contacts']))
+        up = np.clip(1.3 * (3.2 - plane['height']) - 0.25 * plane['velocity_up'], -1, 1.3)
+        sample = {'time': state['sim_time'], 'leg': index, 'position': position.tolist(),
+                  'height': plane['height'], 'speed': round(math.hypot(*velocity, plane['velocity_up']), 2),
+                  'front_depth': depth, 'lidar': plane['obstacles'], 'radar': plane['contacts'],
+                  'velocity_command': np.round(command, 2).tolist()}
+        with open('records/flight.jsonl', 'a') as stream:
+            print(json.dumps(sample), file=stream)
+        print(state['sim_time'], index, position, np.round(command, 2), depth, flush=True)
+        previous_command = command.copy()
+        outcome = role('fly', 'A1', 'velocity', '--north', command[0], '--east', command[1],
+                       '--up', up, '--seconds', 1.1, '--step-seconds', 0.8)
+        if outcome.get('events'):
+            print(outcome, flush=True)
+    print('Reached waypoint', index, role('aircraft'), flush=True)
+
+
+if __name__ == '__main__':
+    main()

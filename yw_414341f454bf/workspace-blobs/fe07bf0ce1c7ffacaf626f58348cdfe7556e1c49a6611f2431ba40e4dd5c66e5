@@ -1,0 +1,35 @@
+import sys,json,subprocess,numpy as np
+def depth(name,pitch=0,yaw=0):
+    f=f'/tmp/cam/{name}.npy'
+    subprocess.run(['ht-role','camera',name,'--pitch',str(pitch),'--yaw',str(yaw),'--depth',f,'--output',f'/tmp/cam/{name}.jpg'],capture_output=True)
+    return np.load(f)
+def analyse(name,pitch=0,yaw=0):
+    d=depth(name,pitch,yaw)
+    v,u=np.mgrid[0:180,0:320]
+    Z=d; X=(u-160)/160*Z; Y=-(v-90)/160*Z
+    ok=Z>0
+    # tube ahead
+    out={}
+    for lab,(x0,x1) in {'L':(-9,-3),'C':(-2,2),'R':(3,9)}.items(): pass
+    tube=ok&(np.abs(X)<2.0)&(np.abs(Y)<2.0)
+    out['tube_min']=float(Z[tube].min()) if tube.any() else None
+    # walls: lateral distance where forward 5<Z<25 and |Y|<2
+    band=ok&(np.abs(Y)<2)&(Z>4)&(Z<30)
+    l=X[band&(X<-2.5)]; r=X[band&(X>2.5)]
+    out['wallL']=float(np.percentile(l,90)) if l.size>50 else None
+    out['wallR']=float(np.percentile(r,10)) if r.size>50 else None
+    # things above/below ahead within |X|<3: list Y-range by Z bins
+    col=ok&(np.abs(X)<3)
+    prof=[]
+    for z0 in range(0,50,5):
+        m=col&(Z>=z0)&(Z<z0+5)
+        if m.sum()>20: prof.append((z0,round(float(Y[m].min()),1),round(float(Y[m].max()),1),int(m.sum())))
+    out['ahead_profile(z0,ymin,ymax,n)']=prof
+    out['valid_frac']=round(float(ok.mean()),2)
+    return out,d
+if __name__=='__main__':
+    for n in sys.argv[1:]:
+        o,d=analyse(n)
+        print(n,json.dumps(o))
+        if '-g' in sys.argv: 
+            for r in range(0,180,15): print('%3d'%r,' '.join(f'{d[r,c]:5.1f}' for c in range(0,320,20)))

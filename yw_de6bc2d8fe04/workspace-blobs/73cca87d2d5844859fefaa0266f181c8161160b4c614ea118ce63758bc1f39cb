@@ -1,0 +1,6 @@
+{"event":"start","sim_time":12.8,"prior":"truth","phase":"cruise","pos":[8.1,7.4,12.1]}
+{"event":"plan","why":"no path","target":"goal","hard":2.5,"length":361.2,"wall":1.32}
+{"t":12.8,"ph":"cruise","n":8.1,"e":7.4,"h":12.1,"vn":-0.0,"ve":0.1,"roll":2.8,"pitch":1.6,"bat":100.0,"state":"flying","hits":5811,"resid":{"n":0.031,"e":0.032},"bias":[0.01,0.01],"v":0.6,"lim":"max","cl":8.0,"near":13.9,"togo":361.2,"tg":"goal","cmd":[0.47,0.38,-0.12]}
+{"t":13.0,"ph":"cruise","n":8.1,"e":7.4,"h":12.1,"vn":0.1,"ve":0.2,"roll":7.6,"pitch":-4.5,"bat":100.0,"state":"flying","hits":4984,"resid":{"n":0.041,"e":0.06},"bias":[0.01,0.02],"v":1.2,"lim":"max","cl":8.0,"near":13.9,"togo":361.2,"tg":"goal","cmd":[0.92,0.77,-0.12]}
+{"t":13.2,"ph":"cruise","n":8.2,"e":7.5,"h":12.1,"vn":0.4,"ve":0.4,"roll":12.6,"pitch":-10.4,"bat":100.0,"state":"flying","hits":4359,"resid":{"n":-0.008,"e":0.022},"bias":[0.01,0.02],"v":1.8,"lim":"max","cl":8.0,"near":13.8,"togo":361.2,"tg":"goal","cmd":[1.38,1.16,-0.12]}
+{"t":13.4,"ph":"cruise","n":8.3,"e":7.6,"h":12.0,"vn":0.8,"ve":0.8,"roll":14.8,"pitch":-12.6,"bat":100.0,"state":"flying","hits":5209,"resid":{"n":0.011,"e":0.039},"bias":[0.01,0.02],"v":2.4,"lim":"max","cl":8.0,"near":13.7,"togo":360.7,"tg":"goal","cmd":[1.82,1.57,0.0]}

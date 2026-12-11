@@ -1,0 +1,2 @@
+{"accepted": true, "events": [], "phase": "flying", "sim_time": 10.72}
+{"events": [{"aircraft": "A1", "kind": "command", "sim_time": 12.12, "text": "A1 finished land", "wake": true}, {"aircraft": "A1", "kind": "arrived", "sim_time": 12.12, "text": "A1 has landed at its goal", "wake": true}, {"kind": "ended", "sim_time": 12.12, "text": "the flight ended: arrived", "wake": true}], "phase": "ended", "sim_time": 12.12}

@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""Ground (H=0) intersection of camera pixels. usage: pix.py N E H HEADING PITCH ROLL CAM_PITCH CAM_YAW u,v [u,v ...]"""
+import sys
+import numpy as np
+n0, e0, h0, hdg, pit, rol, cp, cy = map(float, sys.argv[1:9])
+r = np.radians
+def rz(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+def ry(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+def rx(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+R = rz(r(hdg)) @ ry(r(pit)) @ rx(r(rol)) @ rz(r(cy)) @ ry(r(cp))
+for a in sys.argv[9:]:
+    u, v = map(float, a.split(","))
+    ray = R @ np.array([1.0, (u - 320) / 320, (v - 180) / 320])
+    brg = np.degrees(np.arctan2(ray[1], ray[0])) % 360
+    if ray[2] > 1e-6:
+        t = h0 / ray[2]
+        print(f"pix {a}: bearing {brg:.1f} ground N={n0 + t * ray[0]:.1f} E={e0 + t * ray[1]:.1f} range {t * np.hypot(ray[0], ray[1]):.0f}")
+    else:
+        print(f"pix {a}: bearing {brg:.1f} above horizon")

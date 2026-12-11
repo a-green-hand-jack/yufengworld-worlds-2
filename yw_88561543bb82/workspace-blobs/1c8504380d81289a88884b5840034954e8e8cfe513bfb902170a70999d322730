@@ -1,0 +1,5 @@
+#!/bin/sh
+ht-role aircraft | python3 -c "
+import json,sys
+d=json.load(sys.stdin); a=d['aircraft'][0]
+print(d['sim_time'], {k:a[k] for k in ['north','east','height','state','velocity_north','velocity_east','velocity_up','heading_deg','roll_deg','pitch_deg','distance_to_goal']}, a['command'], d['verdict'])"

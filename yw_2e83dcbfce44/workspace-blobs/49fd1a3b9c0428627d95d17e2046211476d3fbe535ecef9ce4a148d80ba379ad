@@ -1,0 +1,217 @@
+"""Online occupancy mapping + optimistic A* navigation for A1 under the canopy."""
+import heapq, json, math, os, sys, time, urllib.request
+import numpy as np
+
+URL = os.environ['AIRSPACE_URL'].rstrip('/')
+TOK = os.environ['HT_RESOURCE_TOKEN']
+NAME = 'A1'
+GOAL = np.array([285.0, 0.0])
+H_CRUISE = 4.0
+RES = 1.0
+N0, N1, E0, E1 = -40.0, 340.0, -200.0, 200.0
+NX, NY = int((N1 - N0) / RES), int((E1 - E0) / RES)
+occ = np.zeros((NX, NY), np.float32)   # hit count
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+LOG = open('/hutian/repo/nav.log', 'a')
+
+
+def log(*a):
+    LOG.write(' '.join(str(x) for x in a) + '\n'); LOG.flush()
+
+
+def ask(path, body=None, raw=False):
+    req = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={'Authorization': 'Bearer ' + TOK, 'Content-Type': 'application/json'})
+    with opener.open(req, timeout=10) as r:
+        data = r.read()
+        return (data, dict(r.headers)) if raw else json.loads(data)
+
+
+def cell(n, e):
+    return int((n - N0) / RES), int((e - E0) / RES)
+
+
+def mark(n, e, w=1.0):
+    i, j = cell(n, e)
+    if 0 <= i < NX and 0 <= j < NY:
+        occ[i, j] += w
+
+
+def status():
+    s = ask('/member/status')
+    return s, [a for a in s['aircraft'] if a['aircraft'] == NAME][0]
+
+
+def depth_scan(a, cam_yaw):
+    try:
+        ask('/member/gimbal', {'aircraft': NAME, 'pitch': 0.0, 'yaw': cam_yaw})
+    except Exception as ex:
+        log('gimbal', ex)
+    data, hd = ask(f'/member/camera/{NAME}.depth', raw=True)
+    hd = {k.lower(): v for k, v in hd.items()}
+    w, h = int(hd['x-depth-width']), int(hd['x-depth-height'])
+    d = np.frombuffer(data, '<f4').reshape(h, w)
+    return d
+
+
+def integrate_depth(d, n, e, height, heading, cam_yaw, cam_pitch):
+    h, w = d.shape
+    cy = h / 2
+    rows = slice(int(cy - 12), int(cy + 12))
+    band = d[rows]
+    yaw = math.radians(heading + cam_yaw)
+    cnt = 0
+    for u in range(0, w, 2):
+        col = band[:, u]
+        v = col[(col > 0.3) & (col < 28.0)]
+        if v.size < 3:
+            continue
+        z = float(np.percentile(v, 20))
+        x = (u - w / 2) / 160.0 * z   # right
+        # world: forward along yaw, right along yaw+90
+        dn = z * math.cos(yaw) - x * math.sin(yaw)
+        de = z * math.sin(yaw) + x * math.cos(yaw)
+        mark(n + dn, e + de, 1.0)
+        cnt += 1
+    return cnt
+
+
+def integrate_sectors(a):
+    for o in a.get('obstacles', []):
+        if o['rises_to'] is not None and o['rises_to'] < a['height'] - 1.5:
+            continue
+        b = math.radians(o['bearing_deg'])
+        dist = o['distance']
+        if dist < 0.5:
+            continue
+        mark(a['north'] + dist * math.cos(b), a['east'] + dist * math.sin(b), 1.0)
+
+
+def cost_grid():
+    o = (occ >= 1.0).astype(np.uint8)
+    # inflate by 2 cells hard, 4 cells soft
+    hard = o.copy()
+    for di in range(-2, 3):
+        for dj in range(-2, 3):
+            if di * di + dj * dj <= 5:
+                hard |= np.roll(np.roll(o, di, 0), dj, 1)
+    soft = hard.copy()
+    for di in range(-4, 5):
+        for dj in range(-4, 5):
+            if di * di + dj * dj <= 17:
+                soft |= np.roll(np.roll(o, di, 0), dj, 1)
+    return hard, soft
+
+
+def astar(start, goal, hard, soft):
+    si, sj = start; gi, gj = goal
+    hard = hard.copy(); hard[max(0, si - 1):si + 2, max(0, sj - 1):sj + 2] = 0
+    INF = 1e18
+    g = {}
+    g[(si, sj)] = 0.0
+    par = {}
+    pq = [(0.0, si, sj)]
+    moves = [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)]
+    t0 = time.time(); it = 0
+    while pq:
+        f, i, j = heapq.heappop(pq)
+        if (i, j) == (gi, gj):
+            break
+        it += 1
+        if it > 400000 or time.time() - t0 > 1.5:
+            break
+        gc = g[(i, j)]
+        for di, dj, c in moves:
+            ni, nj = i + di, j + dj
+            if not (0 <= ni < NX and 0 <= nj < NY) or hard[ni, nj]:
+                continue
+            nc = gc + c * (3.0 if soft[ni, nj] else 1.0)
+            if nc < g.get((ni, nj), INF):
+                g[(ni, nj)] = nc; par[(ni, nj)] = (i, j)
+                heapq.heappush(pq, (nc + math.hypot(gi - ni, gj - nj), ni, nj))
+    if (gi, gj) not in par:
+        return None
+    path = [(gi, gj)]
+    while path[-1] != (si, sj):
+        path.append(par[path[-1]])
+    return path[::-1]
+
+
+def cmd(body):
+    body['aircraft'] = NAME
+    try:
+        return ask('/member/command', body)
+    except Exception as ex:
+        log('cmd err', ex)
+
+
+def main():
+    cam_cycle = [0, -50, 0, 50]
+    k = 0
+    last_plan = 0; path = None; last_depth = 0
+    landing = False
+    while True:
+        s, a = status()
+        n, e, hgt, hd = a['north'], a['east'], a['height'], a['heading_deg']
+        t = s['sim_time']
+        if s.get('verdict') or a.get('arrived'):
+            log('END', t, s.get('verdict'), a.get('arrived')); return
+        integrate_sectors(a)
+        dg = math.hypot(GOAL[0] - n, GOAL[1] - e)
+        if dg < 3.0 and not landing:
+            cmd({'action': 'goto', 'north': GOAL[0], 'east': GOAL[1], 'height': 1.5, 'speed': 1.0})
+            if math.hypot(a['velocity_north'], a['velocity_east']) < 0.6:
+                cmd({'action': 'land'}); landing = True; log('LAND', t, n, e)
+            time.sleep(0.3); continue
+        if landing:
+            time.sleep(0.5); continue
+        now = time.time()
+        if now - last_depth > 0.8:
+            # aim camera toward travel direction, sweeping
+            if path and len(path) > 3:
+                pi, pj = path[min(6, len(path) - 1)]
+                tb = math.degrees(math.atan2(pj * RES + E0 - e, pi * RES + N0 - n))
+            else:
+                tb = math.degrees(math.atan2(GOAL[1] - e, GOAL[0] - n))
+            rel = (tb - hd + 180) % 360 - 180
+            cy = max(-90, min(90, rel + cam_cycle[k % 4])); k += 1
+            try:
+                d = depth_scan(a, cy)
+                c = integrate_depth(d, n, e, hgt, hd, cy, 0)
+            except Exception as ex:
+                log('depth err', ex); c = -1
+            last_depth = now
+        hard, soft = cost_grid()
+        path = astar(cell(n, e), cell(*GOAL), hard, soft)
+        if path is None:
+            log('no path', t, n, e)
+            cmd({'action': 'velocity', 'north': 0, 'east': 0, 'up': 0.5 * (H_CRUISE - hgt), 'seconds': 1.0})
+            occ[occ < 2] = 0  # forget weak hits
+            continue
+        look = path[min(5, len(path) - 1)]
+        tn, te = look[0] * RES + N0, look[1] * RES + E0
+        vn, ve = tn - n, te - e
+        L = math.hypot(vn, ve) or 1.0
+        # speed: slower when obstacles close
+        near = min([o['distance'] for o in a.get('obstacles', []) if o['distance'] > 0.5] + [25])
+        sp = max(1.2, min(4.5, 0.45 * near))
+        # slow down for sharp turns in path
+        far = path[min(12, len(path) - 1)]
+        fn, fe = far[0] * RES + N0 - n, far[1] * RES + E0 - e
+        cosang = (vn * fn + ve * fe) / (L * (math.hypot(fn, fe) or 1))
+        if cosang < 0.5:
+            sp = min(sp, 2.0)
+        sp = min(sp, max(1.0, dg * 0.5))
+        up = max(-1.0, min(1.0, 0.8 * (H_CRUISE - hgt)))
+        # keep nose toward travel so camera covers it
+        cmd({'action': 'velocity', 'north': sp * vn / L, 'east': sp * ve / L, 'up': up, 'seconds': 1.5})
+        log(f't={t:.1f} pos=({n:.1f},{e:.1f},{hgt:.1f}) hd={hd:.0f} sp={sp:.1f} near={near:.1f} pathlen={len(path)} tgt=({tn:.0f},{te:.0f}) occ={int((occ>=1).sum())}')
+        time.sleep(0.05)
+
+
+if __name__ == '__main__':
+    while True:
+        try:
+            main(); break
+        except Exception as ex:
+            log('main err', repr(ex)); time.sleep(0.3)

@@ -1,0 +1,20 @@
+import sys, numpy as np, json
+from api import ask, status
+def grab():
+    raw, h = ask('/member/camera/A1.depth', raw=True)
+    d = np.frombuffer(raw, dtype='<f4').reshape(int(h['x-depth-height']), int(h['x-depth-width']))
+    return d, float(h.get('x-sim-time', 0))
+if __name__ == '__main__':
+    d, t = grab()
+    s = status(); a = s['aircraft'][0]
+    print('t', t, 'pos', a['north'], a['east'], a['height'], 'hdg', a['heading_deg'], 'v', a['velocity_north'], a['velocity_east'], 'goal', a['goal'])
+    d2 = np.where(d <= 0, np.nan, d)
+    # rows bands x 16 column bins, min depth
+    for r0, r1 in ((0, 45), (45, 80), (80, 100), (100, 135), (135, 180)):
+        row = []
+        for c in range(0, 320, 20):
+            blk = d2[r0:r1, c:c+20]
+            row.append(np.nanmin(blk) if np.isfinite(blk).any() else 0)
+        print('%3d-%3d ' % (r0, r1) + ' '.join('%5.1f' % x for x in row))
+    print('obst', [(o['bearing_deg'], o['distance'], o['rises_to']) for o in a['obstacles']])
+    print('contacts', a['contacts'], 'clr', a['clearance_up_m'], a['clearance_down_m'], a['command'])

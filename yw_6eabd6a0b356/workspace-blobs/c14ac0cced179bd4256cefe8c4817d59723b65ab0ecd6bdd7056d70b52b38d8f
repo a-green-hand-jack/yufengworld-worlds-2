@@ -1,0 +1,64 @@
+"""Lockstep leg driver for A1: goto a point, step the clock, log the track."""
+import json, subprocess, sys, math
+
+LOG = "/hutian/repo/flight/track.jsonl"
+
+def sh(*args):
+    out = subprocess.run(["ht-role", *args], capture_output=True, text=True)
+    try:
+        return json.loads(out.stdout)
+    except Exception:
+        return {"raw": out.stdout, "err": out.stderr}
+
+def state():
+    d = sh("aircraft")
+    a = d["aircraft"][0]
+    rec = {k: a.get(k) for k in ["north", "east", "height", "velocity_north", "velocity_east",
+                                  "velocity_up", "state", "heading_deg", "battery_percent", "arrived"]}
+    rec["cmd"] = a.get("command")
+    rec["t"] = d["sim_time"]; rec["verdict"] = d.get("verdict"); rec["phase"] = d.get("phase")
+    rec["obst_min"] = min([o["distance"] for o in a.get("obstacles", [])] or [None], key=lambda x: 1e9 if x is None else x)
+    with open(LOG, "a") as f:
+        f.write(json.dumps(rec) + "\n")
+    return rec
+
+def leg(n, e, h, speed, tol=1.0, vtol=1.0, dt=0.5, tmax=60, label=""):
+    r = sh("fly", "A1", "goto", "--north", str(n), "--east", str(e), "--height", str(h), "--speed", str(speed))
+    print(label, "goto", n, e, h, speed, r)
+    t0 = None
+    while True:
+        r = sh("step", "--seconds", str(dt))
+        for ev in r.get("events", []):
+            print("  EVENT", ev)
+        s = state()
+        if t0 is None: t0 = s["t"]
+        d = math.hypot(s["north"] - n, s["east"] - e)
+        v = math.hypot(s["velocity_north"], s["velocity_east"])
+        print(f"  t={s['t']:.1f} N={s['north']:.1f} E={s['east']:.1f} H={s['height']:.1f} v={v:.1f} d={d:.1f} st={s['state']} cmd={s['cmd'].get('status') if s['cmd'] else None} obs={s['obst_min']}")
+        if s["verdict"] or s["phase"] != "flying":
+            print("ENDED", s); sys.exit(1)
+        if d < tol and v < vtol and abs(s["height"] - h) < 0.8:
+            return s
+        if s["t"] - t0 > tmax:
+            print("TIMEOUT"); sys.exit(2)
+
+def dwell(sec, dt=0.5):
+    print("hover", sh("fly", "A1", "hover"))
+    n = int(round(sec / dt))
+    for _ in range(n):
+        r = sh("step", "--seconds", str(dt))
+        for ev in r.get("events", []):
+            print("  EVENT", ev)
+        s = state()
+        v = math.hypot(s["velocity_north"], s["velocity_east"])
+        print(f"  dwell t={s['t']:.1f} N={s['north']:.1f} E={s['east']:.1f} H={s['height']:.1f} v={v:.2f}")
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a[0] == "leg":
+        kw = {}
+        if len(a) > 5: kw["tol"] = float(a[5])
+        if len(a) > 6: kw["vtol"] = float(a[6])
+        leg(float(a[1]), float(a[2]), float(a[3]), float(a[4]), **kw)
+    elif a[0] == "dwell":
+        dwell(float(a[1]))

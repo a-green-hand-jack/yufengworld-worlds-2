@@ -1,0 +1,17 @@
+# Locate orange gate pixels in an RGB capture and project them with the depth map.
+import sys, numpy as np
+from PIL import Image
+img = np.asarray(Image.open(sys.argv[1]).convert('RGB')).astype(int)
+d = np.load(sys.argv[2])
+r, g, b = img[..., 0], img[..., 1], img[..., 2]
+m = (r > 150) & (g > 60) & (g < 170) & (b < 80)
+ys, xs = np.nonzero(m)
+print('orange px', len(xs))
+if len(xs):
+    print('x %d..%d y %d..%d' % (xs.min(), xs.max(), ys.min(), ys.max()))
+    dd = d[ys, xs]; ok = dd > 0
+    if ok.any():
+        z = dd[ok]; u = xs[ok]; v = ys[ok]
+        X = (u - 160) / 160 * z; Y = (v - 90) / 160 * z
+        print('depth median %.1f  min %.1f max %.1f' % (np.median(z), z.min(), z.max()))
+        print('right off %.1f..%.1f  down off %.1f..%.1f' % (np.percentile(X, 5), np.percentile(X, 95), np.percentile(Y, 5), np.percentile(Y, 95)))

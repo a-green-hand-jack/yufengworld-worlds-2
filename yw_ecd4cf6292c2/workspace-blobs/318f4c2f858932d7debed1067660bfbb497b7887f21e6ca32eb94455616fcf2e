@@ -1,0 +1,7 @@
+# A1 flight record (pilot-a)
+
+Verdict (environment, episode 1, recorded via finish-flight): **arrived**, A1 0.3 m from goal [215, 66], sim_time 86.4 s. No resets used; no PX4 parameters changed.
+
+Route flown (path at 5 m/s, height 4.8 m): [0,-22] → [110,-22] (through G1 at [82,-22,4.8], under skybridge) → [110,22] → [165,22] (through G2 at [138,22,4.8]) → [165,66] → [215,66], then land.
+
+What I saw at the time (from `ht-role aircraft`, 2 s steps): crossing N80–90 at E-22.0 H4.8; crossing N139.8 at E21.4 H4.8; cross-track drift from wind [1.0, 2.3] stayed under ~1.7 m, only at corners; contacts always empty; battery 99.6 % at landing; peak speed ~6.3 m/s (limit 8.5).

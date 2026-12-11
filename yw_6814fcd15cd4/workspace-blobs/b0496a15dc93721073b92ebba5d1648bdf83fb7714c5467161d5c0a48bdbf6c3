@@ -1,0 +1,59 @@
+import json, subprocess, math, sys, numpy as np
+VMAX=float(sys.argv[1]) if len(sys.argv)>1 else 5.0
+VCORN=float(sys.argv[2]) if len(sys.argv)>2 else 2.5
+DT=0.2; H=4.6
+def sh(*a): return json.loads(subprocess.check_output(a))
+path=np.array(json.load(open('/hutian/work/path.json')))
+dist=np.load('/hutian/work/dist.npy'); res=.5; N0,E0=-34,-112
+def clr(n,e):
+    i=int((n-N0)/res); j=int((e-E0)/res); return dist[i,j]
+# corner angles
+cum=[0]
+for a,b in zip(path[:-1],path[1:]): cum.append(cum[-1]+np.linalg.norm(b-a))
+cum=np.array(cum)
+turn=[0]
+for k in range(1,len(path)-1):
+    u=path[k]-path[k-1]; v=path[k+1]-path[k]
+    c=np.dot(u,v)/np.linalg.norm(u)/np.linalg.norm(v); turn.append(math.degrees(math.acos(max(-1,min(1,c)))))
+turn.append(0)
+gates=[2,5]
+def aircraft(): return sh('ht-role','aircraft')['aircraft'][0]
+def proj(p):
+    best=(1e9,0,0)
+    for k in range(len(path)-1):
+        a,b=path[k],path[k+1]; ab=b-a; t=np.clip(np.dot(p-a,ab)/np.dot(ab,ab),0,1)
+        d=np.linalg.norm(p-(a+t*ab))
+        if d<best[0]: best=(d,cum[k]+t*np.linalg.norm(ab),k)
+    return best
+def at(s):
+    s=min(s,cum[-1]); k=max(0,np.searchsorted(cum,s)-1); k=min(k,len(path)-2)
+    t=(s-cum[k])/(cum[k+1]-cum[k]); return path[k]+t*(path[k+1]-path[k])
+a=aircraft()
+if a['state']=='landed': sh('ht-role','fly','A1','takeoff','--step-seconds','3'); 
+log=[]; mincl=99; t=0
+while True:
+    a=aircraft(); p=np.array([a['north'],a['east']]); v=np.array([a['velocity_north'],a['velocity_east']])
+    if a.get('state') not in ('flying',) : print('state',a['state'],a['contacts']); break
+    d,s,k=proj(p)
+    # distance to upcoming sharp corner
+    ds=1e9; 
+    for kk in range(len(path)):
+        if cum[kk]>s-1 and (turn[kk]>20 or kk in gates): ds=min(ds,cum[kk]-s)
+    rem=cum[-1]-s
+    vt=min(VMAX, VCORN+0.5*max(0,ds-6), 1.0+0.45*rem)
+    if any(abs(cum[g]-s)<8 for g in gates): vt=min(vt,VCORN)
+    L=3.0+0.8*vt
+    tgt=at(s+L)
+    dirv=tgt-p; dirv/=np.linalg.norm(dirv)
+    vcmd=dirv*vt
+    up=max(-1.5,min(1.5,1.0*(H-a['height'])))
+    c=clr(*p); mincl=min(mincl,c)
+    log.append((a['north'],a['east'],a['height'],vt,d,c))
+    r=sh('ht-role','fly','A1','velocity','--north',f'{vcmd[0]:.2f}','--east',f'{vcmd[1]:.2f}','--up',f'{up:.2f}','--seconds','0.5','--step-seconds',str(DT))
+    t+=DT
+    if int(t/DT)%25==0: print(f"t={t:.1f} p=({p[0]:.1f},{p[1]:.1f}) h={a['height']:.1f} |v|={np.linalg.norm(v):.1f} xt={d:.2f} clr={c:.1f} vt={vt:.1f} s={s:.0f}",flush=True)
+    for e in r.get('events',[]):
+        if e['kind']!='command': print('EVENT',e)
+    if r.get('phase')!='flying' or rem<3: print(r.get('phase'),rem); break
+print('mincl',mincl,'maxxt',max(l[4] for l in log))
+json.dump(log,open('/hutian/work/log.json','w'))

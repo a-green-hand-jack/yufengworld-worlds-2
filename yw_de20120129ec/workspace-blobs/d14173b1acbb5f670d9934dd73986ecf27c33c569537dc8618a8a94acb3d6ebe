@@ -1,0 +1,5 @@
+import json,sys
+a=json.load(sys.stdin); t=a['aircraft'][0]
+keys=['north','east','height','heading_deg','pitch_deg','roll_deg','mode','state','velocity_north','velocity_east','velocity_up','airspeed_m_s','stall_warning','battery_percent','arrived']
+print(a['sim_time'], a.get('verdict'), {k:t.get(k) for k in keys})
+print('  cmd', t.get('command'), 'obst', [(o['bearing_deg'],o['distance'],o['rises_to']) for o in t.get('obstacles',[])][:8])

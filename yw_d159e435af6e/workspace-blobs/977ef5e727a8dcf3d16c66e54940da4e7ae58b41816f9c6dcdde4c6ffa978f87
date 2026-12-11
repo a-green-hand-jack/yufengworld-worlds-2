@@ -1,0 +1,45 @@
+"""Fly A1 and H1 along their agreed lanes, stepping the lockstep clock."""
+import json, subprocess, sys, time
+
+SPEED = float(sys.argv[1]) if len(sys.argv) > 1 else 8.0
+DT = 0.5
+PLAN = {
+    "A1": [(0, -78, 3.0), (0, -23, 3.0), (189, -23, 3.0), (189, 78, 3.0), (192, 78, 3.0)],
+    "H1": [(0, 78, 8.5), (0, 29, 8.5), (195, 29, 8.5), (195, -78, 8.5), (192, -78, 8.5)],
+}
+
+
+def sh(*args):
+    r = subprocess.run(["ht-role", *args], capture_output=True, text=True)
+    if r.returncode:
+        print("ERR", args, r.stdout[-300:], r.stderr[-300:], flush=True)
+    return r.stdout
+
+
+for name, pts in PLAN.items():
+    args = ["fly", name, "path", "--speed", str(SPEED)]
+    for p in pts:
+        args += ["--point", *map(str, p)]
+    print(name, sh(*args)[:300], flush=True)
+
+landing = set()
+while True:
+    sh("step", "--seconds", str(DT))
+    raw = json.loads(sh("aircraft"))
+    ac = {a["aircraft"]: a for a in raw["aircraft"]}
+    line = [f"t={raw.get('sim_time')}", raw.get("phase")]
+    for name, a in ac.items():
+        g = a["goal"]
+        d = ((a["north"] - g[0]) ** 2 + (a["east"] - g[1]) ** 2) ** 0.5
+        spd = (a["velocity_north"] ** 2 + a["velocity_east"] ** 2) ** 0.5
+        line.append(f"{name} N{a['north']:.1f} E{a['east']:.1f} H{a['height']:.1f} v{spd:.1f} b{a['battery_percent']} {a['state']} d{d:.1f} c{len(a['contacts'])}")
+        if name not in landing and d < 1.2 and spd < 1.5:
+            landing.add(name)
+            print(name, "LAND", sh("fly", name, "land")[:200], flush=True)
+    print(" | ".join(line), flush=True)
+    if raw.get("verdict") or raw.get("phase") not in ("flying", None):
+        print("END", json.dumps(raw.get("verdict")), flush=True)
+        break
+    if all(a.get("arrived") for a in ac.values()):
+        print("ARRIVED", flush=True)
+        break

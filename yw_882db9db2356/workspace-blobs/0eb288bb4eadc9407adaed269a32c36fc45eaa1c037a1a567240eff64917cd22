@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""Step the lockstep clock and print/log a compact state line for F1.
+
+usage: st.py [SECONDS] [N_REPEATS]   (SECONDS=0 only reads)
+"""
+import json, math, subprocess, sys
+
+LOG = "/hutian/repo/flight-log.jsonl"
+
+
+def run(*a):
+    r = subprocess.run(["ht-role", *a], capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout)
+    except Exception:
+        return {"raw": r.stdout + r.stderr}
+
+
+def show(step_out=None):
+    s = run("aircraft")
+    a = s["aircraft"][0]
+    gs = math.hypot(a["velocity_north"], a["velocity_east"])
+    trk = math.degrees(math.atan2(a["velocity_east"], a["velocity_north"])) % 360
+    obs = [o for o in a.get("obstacles", []) if o["rises_to"] > a["height"] - 8]
+    obs = sorted(obs, key=lambda o: o["distance"])[:6]
+    line = (f"t={s['sim_time']:6.1f} N={a['north']:7.1f} E={a['east']:7.1f} H={a['height']:5.1f} agl={a['agl_m']:5.1f} "
+            f"hdg={a['heading_deg']:5.1f} trk={trk:5.1f} gs={gs:4.1f} as={a.get('airspeed_m_s')} vu={a['velocity_up']:4.1f} "
+            f"roll={a['roll_deg']:5.1f} pit={a['pitch_deg']:5.1f} stall={a.get('stall_warning')} st={a['state']} "
+            f"dgoal={a['distance_to_goal']:5.1f} bat={a['battery_percent']:.0f} cmd={json.dumps(a.get('command'))[:90]}")
+    print(line)
+    if obs:
+        print("   obs:", " ".join(f"{o['bearing_deg']:.0f}°/{o['distance']:.0f}m^{o['rises_to']:.0f}" for o in obs))
+    if s.get("verdict"):
+        print("VERDICT", json.dumps(s["verdict"]))
+    with open(LOG, "a") as f:
+        f.write(json.dumps({"state": s, "step": step_out}) + "\n")
+    return s
+
+
+if __name__ == "__main__":
+    secs = float(sys.argv[1]) if len(sys.argv) > 1 else 0
+    n = int(sys.argv[2]) if len(sys.argv) > 2 else 1
+    if secs <= 0:
+        show()
+    else:
+        for _ in range(n):
+            o = run("step", "--seconds", str(secs))
+            ev = {k: v for k, v in o.items() if k not in ("aircraft",)}
+            if ev:
+                print("   step:", json.dumps(ev)[:300])
+            s = show(o)
+            if s.get("verdict") or s.get("phase") != "flying":
+                break

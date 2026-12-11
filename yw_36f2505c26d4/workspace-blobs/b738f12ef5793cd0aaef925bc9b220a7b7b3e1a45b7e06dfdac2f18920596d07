@@ -1,0 +1,15 @@
+# A1 flight summary (pilot-a)
+
+Outcome so far: A1 landed at north 23.0 m, east 3.3 m, sim time 64.1 s. Not arrived at goal (north 48, east 0, radius 2.2 m). Verdict not yet reported by the environment.
+
+What I saw myself (not from the environment's verdict):
+- Takeoff to 2.2 m at the start; forward depth showed a wall about 10 m ahead with an opening at roughly +16 to +33 deg.
+- Went east/north through a ~3 m gap near north 8-15 m; lidar showed walls ~3.7-3.9 m east during that leg.
+- Near north 14.7 m a new wall was ~8 m ahead; I went left-forward through a second gap to north ~19-23 m.
+- From north ~23 m the aircraft was pinned in a slot: lidar walls 0.6-1.0 m on both sides, 0.4 m clearance up and down. Overhang ceiling at about 3.5-4.2 m. Commands to go north, turn to heading 0, and retreat did not move it; it only moved east when I commanded east.
+- Landed at north 23 m, height 0.5 m, well short of the goal.
+
+Lessons for the next attempt:
+- Depth-sweep at fixed height (2-3 m) is not enough to see the overhang; scan at pitch up as well before entering narrow slots.
+- Keep yaw at 0 before advancing; goto yawed the aircraft to 270 deg in the slot.
+- Wind is about -0.7 north and -1.8 east; the aircraft drifted into the west side walls.

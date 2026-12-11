@@ -1,0 +1,22 @@
+"""Offline look at the published map: A* route on the prior, clearances."""
+import json, sys, time
+sys.path.insert(0, 'onboard')
+import numpy as np
+from gridmap import Grid, simplify, path_length
+
+brief = json.load(open('data/brief.json'))
+H = float(sys.argv[1]) if len(sys.argv) > 1 else 12.0
+g = Grid()
+g.seed_prior(brief['obstacles'], H - 3.0, H + 3.0)
+t = time.time()
+d = g.distance()
+print('dist', time.time() - t)
+for hard, soft in ((1.8, 3.5), (2.5, 5.0), (3.0, 6.0)):
+    t = time.time()
+    p = g.astar((0, 0), (336, 0), hard=hard, soft=soft)
+    if p is None:
+        print(hard, 'no path'); continue
+    s = simplify(p, g, hard=hard)
+    cl = [d[g.cell(*q)] for q in p]
+    print(f'hard={hard} len={path_length(p):.1f} simplified={path_length(s):.1f} n={len(s)} minclear={min(cl):.2f} t={time.time()-t:.2f}')
+    print([(round(a, 1), round(b, 1)) for a, b in s])

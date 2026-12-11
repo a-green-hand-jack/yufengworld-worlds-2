@@ -1,0 +1,129 @@
+"""Lockstep closed-loop street follower for A2 and H2.
+
+Each aircraft flies a list of legs. A leg is a cardinal travel bearing, the coordinate on that axis where it
+ends, the centreline of its street, a height and a speed. Lateral position comes from the lidar side sectors
+when both walls are near (a street), else from the telemetry position; forward speed is capped by the free
+distance the depth camera sees along the leg.
+"""
+import json, math, sys, time
+import numpy as np
+import lib
+
+DT = 0.4
+DIRS = {0: (1, 0), 90: (0, 1), 180: (-1, 0), 270: (0, -1)}
+
+
+def sector(ac, bearing):
+    for o in ac['obstacles']:
+        if abs((o['bearing_deg'] - bearing + 180) % 360 - 180) < 1:
+            return o['distance']
+    return None
+
+
+def forward_free(d, pitch_deg):
+    """Free distance along the camera axis in a narrow window around the horizon (50 when nothing in range)."""
+    row = int(round(90 + 160 * math.tan(math.radians(pitch_deg))))
+    win = d[max(0, row - 14):row + 8, 146:175]
+    if (win > 0.3).mean() < 0.3:
+        return 50.0
+    return float(np.percentile(win[win > 0.3], 20))
+
+
+class Plane:
+    def __init__(self, name, legs, keep_right=1.0):
+        self.name, self.legs, self.i, self.keep_right = name, legs, 0, keep_right
+        self.done = False
+        self.aim = None
+
+    def leg(self):
+        return self.legs[self.i]
+
+    def tick(self, ac, log):
+        L = self.leg()
+        b = L['bearing']
+        dn, de = DIRS[b]
+        rn, re = DIRS[(b + 90) % 360]                       # unit vector to the right of travel
+        pos = np.array([ac['north'], ac['east']])
+        along = pos @ np.array([dn, de])
+        end_along = L['end'] * (dn + de)                    # end coordinate on the travel axis, signed
+        remain = end_along - along
+        # gimbal along the leg
+        want_yaw = max(-90.0, min(90.0, (b - ac['heading_deg'] + 180) % 360 - 180))
+        if self.aim != (want_yaw, L.get('pitch', 0.0)):
+            try:
+                lib.ask('/member/gimbal', {'aircraft': self.name, 'pitch_deg': L.get('pitch', 0.0), 'yaw_deg': want_yaw})
+            except RuntimeError:
+                pass                                        # 503 KeyError 'A1', the aim is applied all the same
+            self.aim = (want_yaw, L.get('pitch', 0.0))
+        d, td = lib.depth(self.name)
+        aimed = abs(ac['camera_yaw_deg'] - want_yaw) < 1 and abs(ac['camera_pitch_deg'] - L.get('pitch', 0.0)) < 1
+        free = forward_free(d, ac['camera_pitch_deg']) if aimed else 50.0
+        # lateral: walls if in a street, else centreline from position
+        dr, dl = sector(ac, (b + 90) % 360), sector(ac, (b - 90) % 360)
+        centre = L['centre']                                # coordinate of the street centreline on the lateral axis
+        lat_pos = pos @ np.array([rn, re])                  # signed lateral coordinate (to the right)
+        centre_r = centre * (rn + re)
+        mode = 'pos'
+        err = (centre_r + self.keep_right) - lat_pos        # +: move right
+        if dr is not None and dl is not None and dr < 9 and dl < 9 and dr + dl > 5:
+            mode = 'wall'
+            err = (dr - dl) / 2.0 - self.keep_right
+        v_lat = max(-1.5, min(1.5, 0.8 * err))
+        # forward speed
+        v = L['speed']
+        nxt = self.legs[self.i + 1] if self.i + 1 < len(self.legs) else None
+        v_end = L.get('v_end', 3.0 if nxt else 0.0)
+        acc = 2.5
+        v = min(v, math.sqrt(max(0.0, v_end ** 2 + 2 * acc * max(0.0, remain - 1.0))))
+        v_free = math.sqrt(2 * acc * max(0.0, free - L.get('margin', 7.0)))
+        stopped_by = None
+        if v_free < v:
+            v, stopped_by = v_free, 'free'
+        # height
+        v_up = max(-1.5, min(2.0, 1.0 * (L['height'] - ac['height'])))
+        vn = v * dn + v_lat * rn
+        ve = v * de + v_lat * re
+        lib.command(self.name, 'velocity', north=round(vn, 2), east=round(ve, 2), up=round(v_up, 2), seconds=2.0)
+        log.update(leg=self.i, b=b, remain=round(remain, 1), free=round(free, 1), dr=dr, dl=dl, mode=mode,
+                   err=round(err, 2), v=round(v, 2), vlat=round(v_lat, 2), vup=round(v_up, 2), capped=stopped_by)
+        if remain < 1.5 and nxt is not None:
+            self.i += 1
+        elif remain < 1.5 and nxt is None:
+            self.done = True
+        return log
+
+
+def run(planes, seconds, logf, stop_if=None):
+    t_end = None
+    while True:
+        st, acs = lib.status()
+        t = st['sim_time']
+        if t_end is None:
+            t_end = t + seconds
+        if st['phase'] != 'flying' or st['verdict']:
+            print('PHASE', st['phase'], st['verdict']); return 'ended'
+        rows = []
+        for p in planes:
+            ac = acs[p.name]
+            log = dict(t=t, name=p.name, n=ac['north'], e=ac['east'], h=ac['height'], agl=ac['agl_m'],
+                       vn=ac['velocity_north'], ve=ac['velocity_east'], bat=ac['battery_percent'], state=ac['state'],
+                       hdg=ac['heading_deg'], contacts=ac['contacts'],
+                       obst=[o['distance'] for o in ac['obstacles']])
+            if not p.done:
+                p.tick(ac, log)
+            rows.append(log)
+            logf.write(json.dumps(log) + '\n'); logf.flush()
+            print(f"{t:6.1f} {p.name} N{ac['north']:7.1f} E{ac['east']:7.1f} h{ac['height']:5.1f} bat{ac['battery_percent']} "
+                  f"leg{log.get('leg')} rem{log.get('remain')} free{log.get('free')} dr{log.get('dr')} dl{log.get('dl')} "
+                  f"{log.get('mode')} v{log.get('v')} vlat{log.get('vlat')} {log.get('capped') or ''} c{len(ac['contacts'])}"
+                  + (' ' + json.dumps(ac['contacts'])[:200] if ac['contacts'] else ''))
+        if stop_if and stop_if(rows):
+            return 'stop_if'
+        if all(p.done for p in planes) or t >= t_end:
+            return 'time'
+        w = time.time()
+        r = lib.step(DT)
+        if r.get('events'):
+            print('EVENTS', json.dumps(r['events'])[:600])
+        if time.time() - w > 20:
+            print('slow step', round(time.time() - w, 1))

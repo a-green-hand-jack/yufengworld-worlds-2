@@ -1,0 +1,24 @@
+import api, tools, time, sys, json, math
+def fly_safe(n, e, h, spd, land=False):
+    print(api.cmd('goto', north=n, east=e, height=h, speed=spd))
+    while True:
+        a, st = api.a1()
+        if st['phase'] != 'flying': print('PHASE', st['phase']); return False
+        if a['command']['status'] == 'done': break
+        brg = math.degrees(math.atan2(a['velocity_east'], a['velocity_north'])) % 360
+        sp = math.hypot(a['velocity_east'], a['velocity_north'])
+        close = [o for o in a['obstacles'] if abs((o['bearing_deg'] - brg + 180) % 360 - 180) <= 15 and o['distance'] < 3.0 + 1.6 * sp]
+        if close and sp > 1.0 and math.hypot(n - a['north'], e - a['east']) > close[0]['distance']:
+            print('BRAKE for', close, 'at', a['north'], a['east']); api.cmd('hover'); return False
+        time.sleep(0.08)
+    if land:
+        print(api.cmd('land'))
+        for _ in range(150):
+            a, st = api.a1()
+            if a['state'] != 'flying' or st['phase'] != 'flying': break
+            time.sleep(0.1)
+    return True
+if __name__ == '__main__':
+    n, e, h, spd = [float(x) for x in sys.argv[1:5]]
+    fly_safe(n, e, h, spd, land=len(sys.argv) > 5)
+    tools.st()

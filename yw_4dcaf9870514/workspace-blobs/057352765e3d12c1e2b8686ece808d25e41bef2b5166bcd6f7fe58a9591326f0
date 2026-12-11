@@ -1,0 +1,2 @@
+START ep2 sim 0.2 state landed pos 0.03 -0.09
+GATE approach [34.  26.9] normal [0.84 0.54] pre [27.3 22.6]

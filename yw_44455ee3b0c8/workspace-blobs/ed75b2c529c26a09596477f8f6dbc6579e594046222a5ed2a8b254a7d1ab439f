@@ -1,0 +1,103 @@
+"""Reactive under-canopy controller for A1: visits stations 1..5 in order, then lands at the exit."""
+import json, math, subprocess, sys, time
+
+STATIONS = [(60.0, -64.0), (125.0, 58.0), (190.0, -56.0), (255.0, 62.0), (295.0, -24.0)]
+GOAL = (325.0, 32.0)
+CRUISE_H = 4.5
+SPEED = 4.0
+LOG = open("/hutian/repo/fly_a1.log", "a")
+
+
+def log(*a):
+    print(*a, file=LOG, flush=True)
+    print(*a, flush=True)
+
+
+def sh(*args):
+    out = subprocess.run(["ht-role", *args], capture_output=True, text=True)
+    try:
+        return json.loads(out.stdout)
+    except Exception:
+        log("ERR", args, out.stdout[-300:], out.stderr[-300:])
+        return None
+
+
+memory = []  # (t, n, e)
+
+
+def plan(pos, tgt, obstacles, t):
+    n, e = pos
+    for o in obstacles:
+        b = math.radians(o["bearing_deg"])
+        d = o["distance"]
+        memory.append((t, n + d * math.cos(b), e + d * math.sin(b)))
+    memory[:] = [m for m in memory if t - m[0] < 25.0 and math.hypot(m[1] - n, m[2] - e) < 25.0]
+    dn, de = tgt[0] - n, tgt[1] - e
+    dist = math.hypot(dn, de)
+    gb = math.atan2(de, dn)
+    best, best_s, best_c = gb, -1e9, 0.0
+    for k in range(-18, 18):
+        th = gb + math.radians(10 * k)
+        un, ue = math.cos(th), math.sin(th)
+        L = min(7.0, dist + 0.5)
+        clear = 99.0
+        for _, mn, me in memory:
+            rn, re = mn - n, me - e
+            s = rn * un + re * ue
+            if s < -1.0:
+                continue
+            s = max(0.0, min(L, s))
+            c = math.hypot(rn - s * un, re - s * ue)
+            clear = min(clear, c)
+        score = math.cos(th - gb) - (3.0 if clear < 1.6 else 0.0) - max(0.0, 3.0 - clear) * 0.3
+        if score > best_s:
+            best, best_s, best_c = th, score, clear
+    near = min([o["distance"] for o in obstacles], default=99.0)
+    sp = min(SPEED, 0.6 * dist + 0.5, max(1.0, best_c * 1.5), max(1.0, near * 0.8))
+    return best, sp, dist, best_c
+
+
+def main():
+    idx = 0
+    targets = STATIONS + [GOAL]
+    while True:
+        st = sh("aircraft")
+        if not st:
+            time.sleep(0.3)
+            continue
+        if st.get("verdict"):
+            log("VERDICT", json.dumps(st["verdict"]))
+            return
+        a = st["aircraft"][0]
+        t = st["sim_time"]
+        pos = (a["north"], a["east"])
+        tgt = targets[idx]
+        th, sp, dist, clr = plan(pos, tgt, a.get("obstacles", []), t)
+        log(f"t={t:.1f} idx={idx} pos=({pos[0]:.1f},{pos[1]:.1f}) h={a['height']:.1f} up={a.get('clearance_up_m')} "
+            f"dist={dist:.1f} hdg={math.degrees(th):.0f} sp={sp:.1f} clr={clr:.1f} contacts={a.get('contacts')} state={a['state']}")
+        if a["state"] == "landed" and idx == len(targets) - 1 and dist < 3:
+            log("LANDED", json.dumps(a))
+            time.sleep(2)
+            continue
+        if idx < len(STATIONS) and abs(pos[0] - tgt[0]) < 4.0 and abs(pos[1] - tgt[1]) < 4.0:
+            log(f"STATION {idx + 1} reached at t={t:.1f}")
+            idx += 1
+            continue
+        if idx == len(targets) - 1 and dist < 1.2:
+            sh("fly", "A1", "land")
+            log("LAND issued")
+            time.sleep(1)
+            continue
+        h = a["height"]
+        cu = a.get("clearance_up_m")
+        h_tgt = CRUISE_H
+        if cu is not None and cu < 3.0:
+            h_tgt = min(h_tgt, h - (3.0 - cu))
+        h_tgt = max(2.8, min(6.5, h_tgt))
+        vu = max(-1.0, min(1.0, 0.8 * (h_tgt - h)))
+        sh("fly", "A1", "velocity", "--north", f"{sp * math.cos(th):.2f}", "--east", f"{sp * math.sin(th):.2f}",
+           "--up", f"{vu:.2f}", "--seconds", "2.0")
+
+
+if __name__ == "__main__":
+    main()

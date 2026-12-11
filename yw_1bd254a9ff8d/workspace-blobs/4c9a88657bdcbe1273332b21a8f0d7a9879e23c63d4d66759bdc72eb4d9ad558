@@ -1,0 +1,1 @@
+{"episode": 1, "ok": true, "verdict": {"aircraft": {"A1": {"distance_to_goal": 0.1, "outcome": "arrived"}}, "outcome": "arrived", "sim_time": 81.6}}

@@ -1,0 +1,24 @@
+import api, tools, time, math, json, leg
+ep = tools.ep_now()
+api.gimbal(pitch=0.0, yaw=0.0)
+print(api.cmd('goto', north=166.0, east=10.2, height=4.6, speed=6.0))
+while True:
+    a, st = api.a1()
+    if a['command']['status'] == 'done' or st['phase'] != 'flying': break
+    time.sleep(0.1)
+time.sleep(1.4)
+o = tools.look(ep)
+tools.st()
+if 'orange' in o and 'corners_NEH' in o['orange']:
+    c = o['orange']['corners_NEH'][2]; a, st = api.a1()
+    d = math.hypot(c[0] - a['north'], c[1] - a['east']); ux, uy = (c[0] - a['north']) / d, (c[1] - a['east']) / d
+    print('gate centre', c, 'dist', d)
+    if d < 30:
+        print(api.cmd('path', points=[[c[0], c[1], c[2]], [c[0] + 7 * ux, c[1] + 7 * uy, c[2]]], speed=4.0))
+        while True:
+            a, st = api.a1()
+            if a['command']['status'] == 'done' or st['phase'] != 'flying': break
+            time.sleep(0.1)
+        tools.st()
+        leg.fly_safe(285.0, 0.0, 4.6, 7.0, land=True)
+        tools.st()

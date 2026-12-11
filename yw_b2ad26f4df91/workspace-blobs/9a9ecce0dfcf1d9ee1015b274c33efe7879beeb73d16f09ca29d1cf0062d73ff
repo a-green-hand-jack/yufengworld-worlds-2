@@ -1,0 +1,36 @@
+import numpy as np, json
+
+def rot(roll, pitch, heading):
+    """body (fwd,right,down) -> world NED rotation; degrees."""
+    r, p, y = np.radians([roll, pitch, heading])
+    cr, sr, cp, sp, cy, sy = np.cos(r), np.sin(r), np.cos(p), np.sin(p), np.cos(y), np.sin(y)
+    Rz = np.array([[cy, -sy, 0], [sy, cy, 0], [0, 0, 1]])
+    Ry = np.array([[cp, 0, sp], [0, 1, 0], [-sp, 0, cp]])
+    Rx = np.array([[1, 0, 0], [0, cr, -sr], [0, sr, cr]])
+    return Rz @ Ry @ Rx
+
+def project(d, pose, gp=-10.0, gy=0.0, stabilized=False, step=1):
+    """depth map -> world points (north, east, height). pose: dict north,east,height,roll_deg,pitch_deg,heading_deg"""
+    h, w = d.shape
+    v, u = np.mgrid[0:h:step, 0:w:step]
+    z = d[::step, ::step]
+    ok = z > 0
+    x = (u - 80.0) / 80.0 * z; y = (v - 45.0) / 80.0 * z
+    # camera (right, down, fwd) -> gimbal frame (fwd, right, down)
+    pc = np.stack([z[ok], x[ok], y[ok]], 1)
+    Rg = rot(0, gp, gy)
+    if stabilized:
+        R = rot(0, 0, pose['heading_deg']) @ Rg
+    else:
+        R = rot(pose['roll_deg'], pose['pitch_deg'], pose['heading_deg']) @ Rg
+    mount = rot(pose['roll_deg'], pose['pitch_deg'], pose['heading_deg']) @ np.array([0.25, 0, 0.05])
+    pw = pc @ R.T + mount
+    return np.stack([pose['north'] + pw[:, 0], pose['east'] + pw[:, 1], pose['height'] - pw[:, 2]], 1), (u[ok], v[ok])
+
+def load_log(path):
+    rows = [json.loads(l) for l in open(path)]
+    return rows
+
+def pose_at(rows, t):
+    best = min(rows, key=lambda r: abs(r['sim_time'] - t))
+    return best['aircraft'][0]

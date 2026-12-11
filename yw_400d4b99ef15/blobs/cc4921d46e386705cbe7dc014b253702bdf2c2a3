@@ -1,0 +1,12 @@
+import sys, json
+sys.path.insert(0, '/hutian/repo/tools')
+import air, gate, png, numpy as np
+tag = sys.argv[1]
+yaws = [float(v) for v in sys.argv[2:]] or [-60, 0, 60]
+for y in yaws:
+    air.gimbal(pitch=0, yaw=y)
+    s, a, rgb, d = gate.frame()
+    png.write_png(f'/tmp/{tag}_{int(y)}.png', rgb, 5)
+    np.save(f'/tmp/{tag}_{int(y)}_d.npy', d)
+    print(y, 'pose', a['north'], a['east'], a['height'], a['heading_deg'], json.dumps(gate.locate(a, rgb, d)))
+air.gimbal(pitch=0, yaw=0)

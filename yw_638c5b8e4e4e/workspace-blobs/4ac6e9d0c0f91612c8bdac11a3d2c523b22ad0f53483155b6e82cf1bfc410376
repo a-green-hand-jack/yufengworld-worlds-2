@@ -1,0 +1,18 @@
+"""Compact state of my aircraft: st.py [NAME ...]"""
+import json, subprocess, sys
+s = json.loads(subprocess.run(["ht-role", "aircraft"], capture_output=True, text=True).stdout)
+print(f"t={s['sim_time']} step={s['step']} phase={s['phase']} verdict={s['verdict']}")
+for a in s["aircraft"]:
+    if len(sys.argv) > 1 and a["aircraft"] not in sys.argv[1:]:
+        continue
+    cmd = a.get("command")
+    if isinstance(cmd, dict):
+        cmd = {k: v for k, v in cmd.items() if v is not None}
+    print(f"{a['aircraft']} {a['state']} N={a['north']:.1f} E={a['east']:.1f} h={a['height']:.1f} agl={a['agl_m']} hdg={a['heading_deg']:.0f} "
+          f"v=[{a['velocity_north']:.1f},{a['velocity_east']:.1f},{a['velocity_up']:.1f}] bat={a['battery_percent']} dgoal={a['distance_to_goal']:.1f} "
+          f"up={a['clearance_up_m']} dn={a['clearance_down_m']} cmd={cmd}")
+    print("  obs(brg:dist^top): " + " ".join(f"{o['bearing_deg']:.0f}:{o['distance']:.0f}^{o['rises_to']:.0f}" for o in a["obstacles"]))
+    if a["contacts"]:
+        print("  contacts:", json.dumps(a["contacts"]))
+    extra = {k: v for k, v in a.items() if k not in ("aircraft","state","north","east","height","agl_m","heading_deg","velocity_north","velocity_east","velocity_up","battery_percent","distance_to_goal","clearance_up_m","clearance_down_m","command","obstacles","contacts","airframe","angular_velocity_body","specific_force_body","camera_pitch_deg","camera_yaw_deg","goal","goal_ground_m","pitch_deg","roll_deg","arrived")}
+    if extra: print("  extra:", extra)

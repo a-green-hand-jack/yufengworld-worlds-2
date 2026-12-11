@@ -1,0 +1,4 @@
+__pycache__/
+fc/scans/*.npy
+fc/runs/*/sweep_*.pkl
+fc/scans/*.pkl

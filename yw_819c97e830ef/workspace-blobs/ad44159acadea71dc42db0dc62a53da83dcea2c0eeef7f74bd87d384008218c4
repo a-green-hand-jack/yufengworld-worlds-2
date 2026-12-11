@@ -1,0 +1,115 @@
+"""Reactive station tour for A1: sector-obstacle VFH on world-frame velocity commands."""
+import json, math, os, sys, time, urllib.request
+
+U = sys.argv[1].rstrip('/')
+TOK = os.environ['HT_RESOURCE_TOKEN']
+opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def ask(path, body=None, timeout=10):
+    req = urllib.request.Request(U + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={'Authorization': 'Bearer ' + TOK, 'Content-Type': 'application/json'})
+    with opener.open(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+# touch points 3.5 m inside each station box, then the goal
+WPS = [(57.5, -61.5), (125.0, 55.5), (190.0, -53.5), (255.0, 59.5), (295.5, -21.5), (325.0, 32.0)]
+START = int(sys.argv[2]) if len(sys.argv) > 2 else 0
+VMAX = float(sys.argv[3]) if len(sys.argv) > 3 else 6.5
+H = 4.0
+R = 2.2
+LOOK = 13.0
+
+def ad(a, b):
+    return (a - b + 180) % 360 - 180
+
+def pick(goal_brg, obs, prev):
+    blocked = []
+    for b, d in obs:
+        if d > LOOK:
+            continue
+        half = 15 + math.degrees(math.asin(min(1.0, R / max(d, R))))
+        blocked.append((b, half))
+    best, bc = None, 1e9
+    for off in range(-180, 181, 5):
+        th = goal_brg + off
+        if any(abs(ad(th, b)) < half for b, half in blocked):
+            continue
+        c = abs(off) + (0.25 * abs(ad(th, prev)) if prev is not None else 0)
+        if c < bc:
+            best, bc = th, c
+    return best
+
+log = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'fly.log'), 'a')
+def out(*a):
+    s = ' '.join(str(x) for x in a)
+    print(s, flush=True); log.write(s + '\n'); log.flush()
+
+i = START
+prev = None
+last_print = -1
+landing = False
+while True:
+    try:
+        st = ask('/member/status')
+    except Exception as e:
+        out('status err', e); time.sleep(0.2); continue
+    a = st['aircraft'][0]
+    t = st['sim_time']
+    if st.get('verdict') or st.get('phase') != 'flying':
+        out('END', t, st.get('phase'), json.dumps(st.get('verdict'))); break
+    n, e, h = a['north'], a['east'], a['height']
+    vn, ve = a['velocity_north'], a['velocity_east']
+    sp = math.hypot(vn, ve)
+    if a.get('arrived') or (landing and a['state'] == 'landed'):
+        out('LANDED', t, n, e, a.get('arrived')); break
+    obs = [(o['bearing_deg'], o['distance']) for o in a['obstacles'] if o['rises_to'] > h - 1.0]
+    wn, we = WPS[i]
+    dn, de = wn - n, we - e
+    dist = math.hypot(dn, de)
+    last = i == len(WPS) - 1
+    if not last and dist < 2.0:
+        out('REACHED', i + 1, 't', t, 'pos', n, e, h)
+        i += 1; prev = None
+        continue
+    if last and (landing or (dist < 0.9 and sp < 1.2)):
+        if not landing:
+            out('LAND cmd', t, n, e, ask('/member/command', {'aircraft': 'A1', 'action': 'land'}))
+            landing = True
+        time.sleep(0.2)
+        continue
+    brg = math.degrees(math.atan2(de, dn))
+    th = pick(brg, obs, prev)
+    if th is None:
+        # boxed in: head for the farthest sector, slowly
+        th = max(obs, key=lambda o: o[1])[0] if obs else brg
+        v = 1.0
+    else:
+        v = VMAX
+        for b, d in obs:
+            if abs(ad(th, b)) < 55:
+                v = min(v, 0.9 * d + 0.5)
+        if sp > 1.0:
+            vb = math.degrees(math.atan2(ve, vn))
+            for b, d in obs:
+                if abs(ad(vb, b)) < 35 and d < sp * sp / 5.0 + 3.0:
+                    v = min(v, 1.5)
+        if last:
+            v = min(v, 0.7 * dist + 0.3)
+        else:
+            v = min(v, max(3.5, 0.9 * dist + 2.0))
+        v = max(v, 1.0 if not last else 0.2)
+    prev = th
+    up = max(-1.5, min(1.5, 1.2 * (H - h)))
+    cu = a.get('clearance_up_m')
+    if cu is not None and cu < 1.5:
+        up = min(up, -0.5)
+    cmd = {'aircraft': 'A1', 'action': 'velocity', 'north': round(v * math.cos(math.radians(th)), 2),
+           'east': round(v * math.sin(math.radians(th)), 2), 'up': round(up, 2), 'seconds': 1.0}
+    try:
+        ask('/member/command', cmd)
+    except Exception as ex:
+        out('cmd err', ex)
+    if t - last_print >= 1.0:
+        last_print = t
+        out('t', t, 'wp', i + 1, 'pos', n, e, h, 'sp', round(sp, 1), 'dist', round(dist, 1), 'brg', round(brg), 'th', round(th % 360), 'v', round(v, 1),
+            'cu', cu, 'near', sorted(obs, key=lambda o: o[1])[:3])

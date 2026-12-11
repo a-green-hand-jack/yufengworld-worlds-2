@@ -1,0 +1,192 @@
+"""Closed-loop under-canopy flight for A1: depth + lidar sectors -> obstacle memory -> VFH heading choice.
+
+usage: python3 fly.py N E [N E ...] [--land]   (flies through the given targets in order)
+"""
+import json, math, os, pickle, sys, time, urllib.request
+import numpy as np
+
+URL = os.environ.get('AIRSPACE', 'http://172.17.0.1:44149/r/airspace')
+TOK = os.environ['HT_RESOURCE_TOKEN']
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+MAP = '/tmp/w/obst.pkl'
+LOG = open('/tmp/w/fly.log', 'a')
+
+NAME = 'A1'
+H_TGT = 4.8          # flight height above ground
+VMAX = 7.0
+R_SAFE = 1.4         # lateral clearance from an obstacle point
+STEP = 0.5           # sim seconds per control step
+REACH = 2.5
+
+
+def ask(path, body=None, raw=False):
+    req = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={'Authorization': 'Bearer ' + TOK, 'Content-Type': 'application/json'})
+    with OPENER.open(req, timeout=60) as a:
+        data = a.read()
+        if raw:
+            return data, {k.lower(): v for k, v in a.headers.items()}
+        return json.loads(data)
+
+
+def status():
+    s = ask('/member/status')
+    return s, [a for a in s['aircraft'] if a['aircraft'] == NAME][0]
+
+
+def command(body):
+    body = dict(body, aircraft=NAME)
+    return ask('/member/command', body)
+
+
+def log(*a):
+    line = ' '.join(str(x) for x in a)
+    print(line, flush=True)
+    LOG.write(line + '\n'); LOG.flush()
+
+
+obst = {}   # cell -> (n, e, time)
+NOW = [0.0]
+
+
+def add_point(n, e, w=1):
+    key = (round(n / 0.5), round(e / 0.5))
+    obst[key] = (n, e, NOW[0])
+
+
+def depth_points(ac, cam_yaw):
+    raw, hd = ask(f'/member/camera/{NAME}.depth', raw=True)
+    w, h = int(hd['x-depth-width']), int(hd['x-depth-height'])
+    d = np.frombuffer(raw, dtype='<f4').reshape(h, w)
+    fx, cx, fy, cy = 80.0, 80.0, 80.0, 45.0
+    v, u = np.mgrid[0:h, 0:w]
+    ok = (d > 0.3) & (d < 16.0) & (v > 30) & (v < 60)
+    z = d[ok]; uu = u[ok]; vv = v[ok]
+    right = (uu - cx) / fx * z
+    down = (vv - cy) / fy * z
+    hgt = ac['agl_m'] - down
+    band = (hgt > 1.5) & (hgt < 7.8)
+    z, right = z[band], right[band]
+    bearing = math.radians(ac['heading_deg'] + cam_yaw)
+    cb, sb = math.cos(bearing), math.sin(bearing)
+    n = ac['north'] + z * cb - right * sb
+    e = ac['east'] + z * sb + right * cb
+    for a, b in zip(n[::2], e[::2]):
+        add_point(float(a), float(b))
+    return int(band.sum())
+
+
+def sector_points(ac):
+    obs = ac.get('obstacles') or []
+    ds = [o['distance'] for o in obs]
+    if len(obs) >= 10 and max(ds) - min(ds) < 0.3:
+        return
+    for o in obs:
+        if o['distance'] < 6:
+            for off in (-10, 0, 10):
+                b = math.radians(o['bearing_deg'] + off)
+                add_point(ac['north'] + o['distance'] * math.cos(b), ac['east'] + o['distance'] * math.sin(b))
+
+
+def choose(ac, tn, te, prev):
+    pn, pe = ac['north'], ac['east']
+    pts = np.array([(a, b) for (a, b, tt) in obst.values() if NOW[0] - tt < 2.6]) if obst else np.zeros((0, 2))
+    pts = pts.reshape(-1, 2)
+    if len(pts):
+        dd = np.hypot(pts[:, 0] - pn, pts[:, 1] - pe)
+        pts = pts[dd < 25]
+    goal_b = math.degrees(math.atan2(te - pe, tn - pn)) % 360
+    dist = math.hypot(tn - pn, te - pe)
+    best = None
+    for cand in range(0, 360, 5):
+        b = math.radians(cand)
+        ub = np.array([math.cos(b), math.sin(b)])
+        free = 20.0
+        if len(pts):
+            rel = pts - np.array([pn, pe])
+            along = rel @ ub
+            lat = np.abs(rel[:, 0] * ub[1] - rel[:, 1] * ub[0])
+            hit = (along > -0.3) & (lat < R_SAFE)
+            if hit.any():
+                free = max(0.0, float(along[hit].min()))
+        diff = abs((cand - goal_b + 180) % 360 - 180)
+        need = min(6.0, dist + 0.5)
+        cost = diff + (0 if free >= need else 400 + 30 * (need - free))
+        if prev is not None:
+            cost += 0.15 * abs((cand - prev + 180) % 360 - 180)
+        if best is None or cost < best[0]:
+            best = (cost, cand, free)
+    return best[1], best[2], dist, goal_b
+
+
+def fly_to(tn, te, final=False, tmax=200):
+    prev = None
+    last_cam = -9
+    t0 = None
+    while True:
+        s, ac = status()
+        t = s['sim_time']
+        t0 = t if t0 is None else t0
+        NOW[0] = t
+        if s.get('verdict') or s['phase'] not in ('flying',):
+            log('phase', s['phase'], s.get('verdict'))
+            return False
+        sector_points(ac)
+        if t - last_cam >= 1.0:
+            try:
+                npts = depth_points(ac, ac.get('camera_yaw_deg', 0.0))
+            except Exception as ex:
+                npts = f'err {ex}'
+            last_cam = t
+        cand, free, dist, gb = choose(ac, tn, te, prev)
+        reach = 1.2 if final else REACH
+        if dist < reach:
+            log(f'reached {tn},{te} at t={t:.1f} pos=({ac["north"]:.1f},{ac["east"]:.1f}) h={ac["height"]:.2f}')
+            return True
+        sp = min(VMAX, max(0.8, 0.5 * (free - 1.0)), 0.8 * dist + 1.0)
+        diff = abs((cand - ac['heading_deg'] + 180) % 360 - 180)
+        b = math.radians(cand)
+        agl = ac['agl_m']
+        up = max(-1.0, min(1.0, 0.8 * (H_TGT - agl)))
+        cu = ac.get('clearance_up_m')
+        if cu is not None and cu < 1.5:
+            up = min(up, -0.5)
+        # yaw toward travel so the camera looks where we go; gimbal covers the rest
+        yaw_err = (cand - ac['heading_deg'] + 180) % 360 - 180
+        cam_yaw = max(-90, min(90, yaw_err))
+        ask('/member/gimbal', {'aircraft': NAME, 'pitch_deg': 0, 'yaw_deg': cam_yaw})
+        vn, ve = sp * math.cos(b), sp * math.sin(b)
+        hd = math.radians(ac['heading_deg'])
+        r = command({'action': 'stick', 'forward': vn * math.cos(hd) + ve * math.sin(hd),
+                     'right': -vn * math.sin(hd) + ve * math.cos(hd), 'up': up,
+                     'yaw_rate': max(-60.0, min(60.0, 1.5 * yaw_err)), 'seconds': 2.0, 'step_seconds': STEP})
+        ev = [e.get('text') for e in r.get('events', []) if e.get('kind') != 'command']
+        log(f't={t:.1f} pos=({ac["north"]:.1f},{ac["east"]:.1f}) agl={agl:.2f} h={ac["height"]:.2f} '
+            f'goal_b={gb:.0f} cand={cand} free={free:.1f} sp={sp:.1f} d={dist:.1f} hd={ac["heading_deg"]:.0f} '
+            f'obs={len(obst)} cont={ac.get("contacts")} {ev if ev else ""}')
+        prev = cand
+        if t - t0 > tmax:
+            log('timeout leg')
+            return False
+
+
+def main():
+    args = sys.argv[1:]
+    land = '--land' in args
+    nums = [float(x) for x in args if x != '--land']
+    tg = list(zip(nums[::2], nums[1::2]))
+    try:
+        for i, (tn, te) in enumerate(tg):
+            ok = fly_to(tn, te, final=(land and i == len(tg) - 1))
+            pickle.dump(obst, open(MAP, 'wb'))
+            if not ok:
+                return
+        if land:
+            r = command({'action': 'land', 'step_seconds': 6})
+            log('land', r)
+    finally:
+        pickle.dump(obst, open(MAP, 'wb'))
+
+
+if __name__ == '__main__':
+    main()

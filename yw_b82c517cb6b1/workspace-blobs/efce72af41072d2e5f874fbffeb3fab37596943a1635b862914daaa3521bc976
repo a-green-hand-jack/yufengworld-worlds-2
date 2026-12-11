@@ -1,0 +1,75 @@
+"""Fly A1 along route.json in lockstep, logging each step and mapping what the sensors report."""
+import json, math, subprocess, sys
+import numpy as np
+
+ROUTE, LOG, GRID = sys.argv[1], sys.argv[2], sys.argv[3]
+HEIGHT, SPEED, DT = 4.5, 5.0, 0.5
+XTRACK_MAX, NEAR_MIN, RANGE = 2.5, 2.5, 25.0
+wp = json.load(open(ROUTE))["waypoints"]
+W = np.array(wp, float)
+
+# occupancy map from A1's own reports: 0 unknown, 1 seen free, 2 seen occupied (1 m cells)
+N0, E0 = -40.0, -115.0
+grid = np.zeros((366, 231), np.uint8)
+
+
+def cell(n, e):
+    return int(round(n - N0)), int(round(e - E0))
+
+
+def mark(x):
+    seen = {o["bearing_deg"]: o["distance"] for o in x["obstacles"]}
+    for b in range(0, 360, 30):
+        d = seen.get(float(b))
+        r = np.arange(0, (d if d is not None else RANGE), 0.5)
+        n = x["north"] + r * math.cos(math.radians(b)); e = x["east"] + r * math.sin(math.radians(b))
+        for i, j in zip(np.round(n - N0).astype(int), np.round(e - E0).astype(int)):
+            if 0 <= i < grid.shape[0] and 0 <= j < grid.shape[1] and grid[i, j] == 0:
+                grid[i, j] = 1
+        if d is not None:
+            i, j = cell(x["north"] + d * math.cos(math.radians(b)), x["east"] + d * math.sin(math.radians(b)))
+            if 0 <= i < grid.shape[0] and 0 <= j < grid.shape[1]:
+                grid[i, j] = 2
+
+
+def xtrack(n, e):
+    p = np.array([n, e]); best = 1e9
+    for a, b in zip(W, W[1:]):
+        t = np.clip(np.dot(p - a, b - a) / np.dot(b - a, b - a), 0, 1)
+        best = min(best, np.linalg.norm(p - (a + t * (b - a))))
+    return best
+
+
+def ht(*args):
+    r = subprocess.run(["ht-role", *args], capture_output=True, text=True)
+    if r.returncode:
+        print("ht-role", args, "failed:", r.stderr.strip(), flush=True)
+    return json.loads(r.stdout) if r.stdout.strip().startswith("{") else {"raw": r.stdout}
+
+
+log = open(LOG, "a")
+args = ["fly", "A1", "path", "--speed", str(SPEED)]
+for n, e in wp[1:]:
+    args += ["--point", str(n), str(e), str(HEIGHT)]
+print("path:", ht(*args), flush=True)
+landing, stop = False, None
+for k in range(400):
+    ev = ht("step", "--seconds", str(DT))
+    a = ht("aircraft"); x = a["aircraft"][0]
+    mark(x)
+    xt = xtrack(x["north"], x["east"])
+    near = min([o["distance"] for o in x["obstacles"]], default=None)
+    spd = math.hypot(x["velocity_north"], x["velocity_east"])
+    log.write(json.dumps({"sim_time": a["sim_time"], "events": ev.get("events"), "xtrack_m": round(float(xt), 2), "phase": a["phase"], "verdict": a["verdict"], **x}) + "\n"); log.flush()
+    if k % 6 == 0 or ev.get("events"):
+        print("t=%.1f n=%.1f e=%.1f h=%.1f v=%.1f xt=%.2f near=%s cmd=%s ev=%s" % (a["sim_time"], x["north"], x["east"], x["height"], spd, xt, near, x["command"] and (x["command"]["action"], x["command"]["status"]), ev.get("events")), flush=True)
+    if a["verdict"] or a["phase"] != "flying" or x["arrived"]:
+        stop = "ended: phase %s verdict %s arrived %s" % (a["phase"], a["verdict"], x["arrived"]); break
+    if not landing:
+        if xt > XTRACK_MAX or (near is not None and near < NEAR_MIN) or not 2.0 <= x["height"] <= 7.0:
+            print("hover:", ht("fly", "A1", "hover"), flush=True)
+            stop = "ABORT to hover: xtrack %.2f near %s height %.1f" % (xt, near, x["height"]); break
+        if x["command"] and x["command"]["status"] == "done" and x["distance_to_goal"] < 1.5 and spd < 0.5:
+            print("land:", ht("fly", "A1", "land"), flush=True); landing = True
+np.save(GRID, grid)
+print(stop or "loop ran out", flush=True)

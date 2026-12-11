@@ -1,0 +1,124 @@
+"""Sandbox map kept during the flight: 2D occupancy (log-odds) at flight level, sparse 3D voxels, frontiers.
+
+Sources: the lidar sector returns in `ht-role aircraft` (nearest return per 30 deg sector, 26 m range)
+and the metric depth camera. The published truth is used only to cross-check what was sensed.
+"""
+import math
+import numpy as np
+import plan
+
+RES = 1.0
+BAND = (2.5, 6.5)       # heights that count as "flight level" for the 2D grid
+LIDAR_RANGE = 26.0
+
+
+class Map:
+    def __init__(self, obs):
+        self.H = int(round((plan.N1 - plan.N0) / RES)); self.W = int(round((plan.E1 - plan.E0) / RES))
+        self.lo = np.zeros((self.H, self.W), np.float32)
+        self.seen = np.zeros((self.H, self.W), bool)
+        self.vox = set()
+        # truth, grown: what a sensed hit may be explained by
+        self.truth_near = plan.grid([o for o in obs if o['bottom'] < BAND[1]], 2.5, res=RES)
+        self.truth_far = plan.grid([o for o in obs if o['bottom'] < BAND[1]], 6.0, res=RES)
+        self.caps = [o for o in obs if 8.0 < o['bottom'] < 8.9]   # capped pockets: known dead ends
+        self.stats = dict(depth_pts=0, depth_far=0, depth_unexplained=0, lidar_rays=0)
+
+    def idx(self, n, e):
+        i = np.floor((np.asarray(n) - plan.N0) / RES).astype(int); j = np.floor((np.asarray(e) - plan.E0) / RES).astype(int)
+        ok = (i >= 0) & (i < self.H) & (j >= 0) & (j < self.W)
+        return i, j, ok
+
+    def _free_rays(self, n, e, ang, rng, w):
+        """Mark cells free along rays (ang in rad cw from north) up to rng."""
+        ang = np.asarray(ang, float); rng = np.asarray(rng, float)
+        steps = np.arange(0.0, LIDAR_RANGE + 8.0, 0.5)
+        r = steps[None, :]
+        m = r < rng[:, None]
+        pn = n + r * np.cos(ang)[:, None]; pe = e + r * np.sin(ang)[:, None]
+        i, j, ok = self.idx(pn[m], pe[m])
+        i, j = i[ok], j[ok]
+        flat = np.unique(i * self.W + j)
+        self.lo.flat[flat] -= w
+        self.seen.flat[flat] = True
+
+    def update_lidar(self, s):
+        if s['height'] < 2.0:
+            return
+        hits = {round(o['bearing_deg']) % 360: o for o in s['obstacles']}
+        angs, rngs = [], []
+        for b in range(0, 360, 30):
+            o = hits.get(b)
+            d = min(o['distance'], LIDAR_RANGE) if o else LIDAR_RANGE
+            for da in np.arange(-15, 15, 2.5):
+                angs.append(math.radians(b + da)); rngs.append(max(d - 1.0, 0.0))
+            if o:   # nearest return of the sector; its bearing inside the sector is not known: weak evidence on the arc
+                a = np.radians(b + np.arange(-15, 15.1, 2.5))
+                i, j, ok = self.idx(s['north'] + d * np.cos(a), s['east'] + d * np.sin(a))
+                flat = np.unique(i[ok] * self.W + j[ok])
+                self.lo.flat[flat] += 0.15; self.seen.flat[flat] = True
+        self._free_rays(s['north'], s['east'], angs, rngs, 0.4)
+        self.stats['lidar_rays'] += len(angs)
+
+    def depth_points(self, s, depth, K, cam_pitch, mount=(0.25, 0.0, -0.05), sub=4):
+        v, u = np.mgrid[0:depth.shape[0]:sub, 0:depth.shape[1]:sub]
+        z = depth[::sub, ::sub]
+        ok = z > 0.1
+        z = z[ok]; x = (u[ok] - K[0][2]) / K[0][0] * z; up_c = -(v[ok] - K[1][2]) / K[1][1] * z
+        g = math.radians(cam_pitch); th = math.radians(s['pitch_deg']); ph = math.radians(s['roll_deg']); ps = math.radians(s['heading_deg'])
+        fb = z * math.cos(g) - up_c * math.sin(g) + mount[0]
+        ub = z * math.sin(g) + up_c * math.cos(g) + mount[2]
+        rb = x + mount[1]
+        fh = fb * math.cos(th) - ub * math.sin(th); u1 = fb * math.sin(th) + ub * math.cos(th)
+        rw = rb * math.cos(ph) + u1 * math.sin(ph); uw = -rb * math.sin(ph) + u1 * math.cos(ph)
+        n = s['north'] + fh * math.cos(ps) - rw * math.sin(ps); e = s['east'] + fh * math.sin(ps) + rw * math.cos(ps)
+        return n, e, s['height'] + uw
+
+    def update_depth(self, s, depth, K, cam_pitch):
+        n, e, h = self.depth_points(s, depth, K, cam_pitch)
+        solid = h > 0.8
+        for a, b, c in zip(np.floor(n[solid]).astype(int), np.floor(e[solid]).astype(int), np.floor(h[solid]).astype(int)):
+            self.vox.add((int(a), int(b), int(c)))
+        band = (h > BAND[0]) & (h < BAND[1])
+        n, e = n[band], e[band]
+        if not len(n):
+            return []
+        i, j, ok = self.idx(n, e)
+        i, j, n, e = i[ok], j[ok], n[ok], e[ok]
+        flat = np.unique(i * self.W + j)
+        self.lo.flat[flat] += 0.9; self.seen.flat[flat] = True
+        ang = np.arctan2(e - s['east'], n - s['north']); rng = np.hypot(e - s['east'], n - s['north'])
+        self._free_rays(s['north'], s['east'], ang, rng - 1.0, 0.2)
+        self.lo.flat[flat] = np.maximum(self.lo.flat[flat], 0.9)
+        self.stats['depth_pts'] += len(n)
+        self.stats['depth_far'] += int((~self.truth_near[i, j]).sum())
+        bad = ~self.truth_far[i, j]
+        self.stats['depth_unexplained'] += int(bad.sum())
+        return list(zip(n[bad].round(1).tolist(), e[bad].round(1).tolist()))
+
+    def frontiers(self):
+        free = self.seen & (self.lo < -0.3)
+        unk = ~self.seen
+        nb = np.zeros_like(unk)
+        nb[1:, :] |= unk[:-1, :]; nb[:-1, :] |= unk[1:, :]; nb[:, 1:] |= unk[:, :-1]; nb[:, :-1] |= unk[:, 1:]
+        fr = free & nb
+        ii, jj = np.nonzero(fr)
+        cl = {}
+        for i, j in zip(ii, jj):
+            cl.setdefault((i // 10, j // 10), []).append((i, j))
+        out = []
+        for pts in cl.values():
+            if len(pts) < 3:
+                continue
+            a = np.array(pts, float).mean(0)
+            n = plan.N0 + (a[0] + 0.5) * RES; e = plan.E0 + (a[1] + 0.5) * RES
+            dead = any(o['north'][0] - 2 <= n <= o['north'][1] and o['east'][0] - 5 <= e <= o['east'][1] + 5 for o in self.caps)
+            out.append(dict(north=round(n, 1), east=round(e, 1), cells=len(pts), dead_end=bool(dead)))
+        return int(fr.sum()), out
+
+    def occupied_cells(self):
+        return int((self.lo > 0.8).sum()), int((self.seen & (self.lo < -0.3)).sum())
+
+    def save(self, path):
+        np.savez_compressed(path, logodds=self.lo, seen=self.seen, voxels=np.array(sorted(self.vox), np.int16).reshape(-1, 3),
+                            origin=np.array([plan.N0, plan.E0]), res=RES)

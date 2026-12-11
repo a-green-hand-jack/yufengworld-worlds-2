@@ -1,0 +1,91 @@
+"""Plan A1's route under the canopy: A* on a clearance grid, then shortcut to waypoints."""
+import json, heapq, sys
+import numpy as np
+
+RES = 0.5
+N0, N1, E0, E1 = -30.0, 353.0, -107.0, 107.0
+MIN_CLEAR = 3.0     # hard minimum distance from any trunk/wall face (m)
+PREF_CLEAR = 5.0    # below this the planner pays a penalty
+
+flight = json.load(open(sys.argv[1]))
+trunks = [o for o in flight['obstacles'] if o['bottom'] < 7.6]   # anything reaching into the flight band
+
+ns = np.arange(N0, N1 + 1e-9, RES)
+es = np.arange(E0, E1 + 1e-9, RES)
+NN, EE = np.meshgrid(ns, es, indexing='ij')
+dist = np.full(NN.shape, 1e9)
+for o in trunks:
+    dn = np.maximum(np.maximum(o['north'][0] - NN, NN - o['north'][1]), 0)
+    de = np.maximum(np.maximum(o['east'][0] - EE, EE - o['east'][1]), 0)
+    dist = np.minimum(dist, np.hypot(dn, de))
+
+def clearance(n, e):
+    best = 1e9
+    for o in trunks:
+        dn = max(o['north'][0] - n, n - o['north'][1], 0)
+        de = max(o['east'][0] - e, e - o['east'][1], 0)
+        best = min(best, np.hypot(dn, de))
+    return best
+
+def seg_clear(a, b):
+    L = np.hypot(b[0] - a[0], b[1] - a[1])
+    k = max(2, int(L / 0.2) + 1)
+    return min(clearance(a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t) for t in np.linspace(0, 1, k))
+
+def idx(p):
+    return (int(round((p[0] - N0) / RES)), int(round((p[1] - E0) / RES)))
+
+def astar(a, b):
+    s, g = idx(a), idx(b)
+    cost = {s: 0.0}; prev = {}
+    pq = [(0.0, s)]
+    moves = [(i, j, np.hypot(i, j) * RES) for i in (-1, 0, 1) for j in (-1, 0, 1) if (i, j) != (0, 0)]
+    while pq:
+        f, u = heapq.heappop(pq)
+        if u == g:
+            break
+        if f > cost[u] + np.hypot(u[0] - g[0], u[1] - g[1]) * RES + 1e-9:
+            continue
+        for i, j, d in moves:
+            v = (u[0] + i, u[1] + j)
+            if not (0 <= v[0] < dist.shape[0] and 0 <= v[1] < dist.shape[1]):
+                continue
+            c = dist[v]
+            if c < MIN_CLEAR:
+                continue
+            pen = 1.0 + 3.0 * max(0.0, PREF_CLEAR - c) / PREF_CLEAR
+            nc = cost[u] + d * pen
+            if nc < cost.get(v, 1e18):
+                cost[v] = nc; prev[v] = u
+                heapq.heappush(pq, (nc + np.hypot(v[0] - g[0], v[1] - g[1]) * RES, v))
+    path = [g]
+    while path[-1] != s:
+        path.append(prev[path[-1]])
+    return [(N0 + i * RES, E0 + j * RES) for i, j in reversed(path)]
+
+def shortcut(pts, keep):
+    out = [pts[0]]; i = 0
+    while i < len(pts) - 1:
+        j = len(pts) - 1
+        while j > i + 1 and seg_clear(pts[i], pts[j]) < keep:
+            j -= 1
+        out.append(pts[j]); i = j
+    return out
+
+stations = [(60.0, -64.0), (125.0, 58.0), (190.0, -56.0), (255.0, 62.0), (295.0, -24.0)]
+goal = tuple(flight['your_aircraft']['A1']['goal'])
+start = tuple(flight['your_aircraft']['A1']['start'])
+print('clearance at start', clearance(*start), 'goal', clearance(*goal))
+for i, s in enumerate(stations):
+    print('station', i + 1, 'centre clearance', round(clearance(*s), 2))
+keys = [start] + stations + [goal]
+legs = []
+for a, b in zip(keys[:-1], keys[1:]):
+    raw = astar(a, b)
+    wp = shortcut(raw, 4.0)
+    wp[0] = a; wp[-1] = b
+    legs.append(wp)
+    L = sum(np.hypot(q[0] - p[0], q[1] - p[1]) for p, q in zip(wp[:-1], wp[1:]))
+    print('leg', a, '->', b, 'wps', len(wp), 'len', round(L, 1), 'min clear', round(min(seg_clear(p, q) for p, q in zip(wp[:-1], wp[1:])), 2))
+    for p in wp: print('   ', p, round(clearance(*p), 2))
+json.dump({'legs': legs, 'stations': stations, 'goal': goal}, open(sys.argv[2], 'w'), indent=1)

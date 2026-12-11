@@ -1,0 +1,203 @@
+"""Closed-loop flight of A2 and H2 round the clockwise ring, in lockstep.
+
+Each aircraft follows a street-centreline route with rounded corners by pure
+pursuit, commanded as world-frame velocity renewed every control step.
+"""
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+import numpy as np
+
+URL = os.environ.get('AIRSPACE_URL') or subprocess.check_output(
+    ['ht-resource', 'url', 'airspace'], text=True).strip()
+TOKEN = os.environ.get('HT_RESOURCE_TOKEN', '')
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+DT = 0.2            # control step, seconds of simulation
+V_CRUISE = 9.0      # m/s commanded on straights (limit 10)
+V_CORNER = 4.5      # m/s through a rounded corner
+R_CORNER = 8.0      # m, fillet radius at each 90 degree turn
+A_DEC = 2.0         # m/s^2 planned deceleration
+LAG_S = 0.5         # allowance for the velocity loop's lag when braking
+V_UP_MAX, V_DOWN_MAX = 2.5, 1.5
+
+ROUTES = {
+    # name: (cruise height, centreline corners north/east, final descent height)
+    'A2': (3.0, [(192, -78), (128, -78), (128, 26), (0, 26), (0, 78)]),
+    'H2': (3.0, [(192, 78), (192, 26), (64, 26), (64, -78), (0, -78)]),
+}
+LOG = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'flight_log.jsonl'), 'a')
+
+
+def ask(path, body=None, timeout=120):
+    request = urllib.request.Request(
+        URL.rstrip('/') + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json'})
+    try:
+        with OPENER.open(request, timeout=timeout) as answer:
+            return json.loads(answer.read())
+    except urllib.error.HTTPError as error:
+        return {'http_error': error.code, 'said': error.read().decode('utf-8', 'replace')[:500]}
+
+
+def log(kind, **data):
+    LOG.write(json.dumps({'kind': kind, **data}, sort_keys=True) + '\n')
+    LOG.flush()
+
+
+def build_path(corners, radius=R_CORNER, ds=0.25):
+    """Polyline sampled every ds with a fillet at each interior corner; returns points and corner arc spans."""
+    pts = [np.array(c, float) for c in corners]
+    out, arcs = [], []
+    cursor = pts[0]
+    for i in range(1, len(pts) - 1):
+        a, b, c = pts[i - 1], pts[i], pts[i + 1]
+        u = (b - a) / np.linalg.norm(b - a)
+        w = (c - b) / np.linalg.norm(c - b)
+        t_in, t_out = b - u * radius, b + w * radius
+        n = max(2, int(np.linalg.norm(t_in - cursor) / ds))
+        for k in range(n):
+            out.append(cursor + (t_in - cursor) * k / n)
+        centre = t_in + w * radius
+        start = len(out)
+        m = max(2, int(radius * math.pi / 2 / ds))
+        for k in range(m):
+            th = (math.pi / 2) * k / m
+            out.append(centre - w * radius * math.cos(th) + u * radius * math.sin(th))
+        arcs.append((start, len(out)))
+        cursor = t_out
+    n = max(2, int(np.linalg.norm(pts[-1] - cursor) / ds))
+    for k in range(n + 1):
+        out.append(cursor + (pts[-1] - cursor) * k / n)
+    out = np.array(out)
+    s = np.concatenate([[0.0], np.cumsum(np.linalg.norm(np.diff(out, axis=0), axis=1))])
+    return out, s, [(s[a], s[b - 1]) for a, b in arcs]
+
+
+class Follower:
+    def __init__(self, name):
+        self.name = name
+        self.h_cruise, corners = ROUTES[name]
+        self.pts, self.s, self.arcs = build_path(corners)
+        self.goal = self.pts[-1]
+        self.idx = 0
+        self.phase = 'ground'
+        self.v_scale = 1.0
+
+    def progress(self, pos):
+        lo, hi = self.idx, min(len(self.pts), self.idx + 120)
+        d = np.linalg.norm(self.pts[lo:hi] - pos, axis=1)
+        self.idx = lo + int(np.argmin(d))
+        return self.s[self.idx], float(d.min())
+
+    def speed_limit(self, s_now, v_now):
+        """Speed allowed at s_now so that each corner is entered at V_CORNER and the goal at rest."""
+        v = V_CRUISE
+        for a, b in self.arcs:
+            if a - 1.0 <= s_now <= b - 2.0:
+                v = min(v, V_CORNER)
+            elif s_now < a:
+                d = max(0.0, a - s_now - LAG_S * v_now)
+                v = min(v, math.sqrt(V_CORNER ** 2 + 2 * A_DEC * d))
+        d = max(0.0, self.s[-1] - s_now - LAG_S * v_now)
+        v = min(v, max(0.6, math.sqrt(2 * 1.5 * d)))
+        return v * self.v_scale
+
+    def command(self, row):
+        pos = np.array([row['north'], row['east']])
+        vel = np.array([row['velocity_north'], row['velocity_east']])
+        h, v_now = row['height'], float(np.linalg.norm(vel))
+        s_now, xtrack = self.progress(pos)
+        remaining = self.s[-1] - s_now
+        dist_goal = float(np.linalg.norm(self.goal - pos))
+        if self.phase == 'land':
+            return None, dict(s=s_now, xtrack=xtrack, dist_goal=dist_goal)
+        if dist_goal < 0.7 and v_now < 1.2:
+            self.phase = 'land'
+            return {'aircraft': self.name, 'action': 'land'}, dict(s=s_now, xtrack=xtrack, dist_goal=dist_goal)
+        look = min(7.0, max(2.5, 0.8 * v_now))
+        j = min(len(self.pts) - 1, int(np.searchsorted(self.s, s_now + look)))
+        aim = self.pts[j] - pos
+        v_cmd = self.speed_limit(s_now, v_now)
+        if h < 1.2 and self.phase != 'final':
+            v_cmd = min(v_cmd, 3.0)          # leave the ground before building speed
+        horizontal = aim / max(1e-6, np.linalg.norm(aim)) * v_cmd
+        # final leg: come down towards landing height while still moving
+        h_target = self.h_cruise
+        if remaining < 40.0:
+            self.phase = 'final'
+            h_target = min(self.h_cruise, max(1.5, 1.5 + (self.h_cruise - 1.5) * (remaining - 8.0) / 30.0))
+        up = float(np.clip(1.5 * (h_target - h), -V_DOWN_MAX, V_UP_MAX))
+        body = {'aircraft': self.name, 'action': 'velocity', 'north': round(float(horizontal[0]), 3),
+                'east': round(float(horizontal[1]), 3), 'up': round(up, 3), 'seconds': 1.0}
+        return body, dict(s=s_now, xtrack=xtrack, dist_goal=dist_goal, v_cmd=v_cmd, v=v_now, h_target=h_target)
+
+
+def main():
+    max_steps = int(sys.argv[1]) if len(sys.argv) > 1 else 10 ** 9
+    followers = {name: Follower(name) for name in ROUTES}
+    status = ask('/member/status')
+    first = True
+    for count in range(max_steps):
+        if status.get('verdict') or status.get('phase') not in (None, 'flying'):
+            print('ended', json.dumps({k: status.get(k) for k in ('phase', 'verdict', 'sim_time')}))
+            break
+        rows = {row['aircraft']: row for row in status['aircraft']}
+        done = True
+        pos = {n: np.array([r['north'], r['east'], r['height']]) for n, r in rows.items()}
+        sep = float(np.linalg.norm(pos['A2'] - pos['H2']))
+        for name, follower in followers.items():
+            row = rows[name]
+            if row.get('arrived'):
+                continue
+            done = False
+            if follower.phase == 'ground' and row.get('state') != 'landed':
+                follower.phase = 'climb'     # restarted in flight: pick the route up where the aircraft is
+                follower.idx = int(np.argmin(np.linalg.norm(follower.pts - pos[name][:2], axis=1)))
+            if follower.phase == 'ground':
+                reply = ask('/member/command', {'aircraft': name, 'action': 'takeoff'})
+                follower.phase = 'climb'
+                log('takeoff', name=name, reply=reply)
+                if first:
+                    print('takeoff', name, json.dumps(reply)[:400])
+                continue
+            # give way by speed: other aircraft close, or my own two closing on each other
+            near = [c for c in row.get('contacts', []) if isinstance(c, dict) and c.get('distance', 99) < 14.0]
+            follower.v_scale = 0.45 if near or (name == 'A2' and sep < 14.0) else 1.0
+            body, info = follower.command(row)
+            reply = ask('/member/command', body) if body else None
+            log('cmd', t=status.get('sim_time'), name=name, body=body, info=info, reply=reply,
+                state=row.get('state'), n=row['north'], e=row['east'], h=row['height'], agl=row.get('agl_m'),
+                vn=row['velocity_north'], ve=row['velocity_east'], vu=row['velocity_up'],
+                batt=row.get('battery_percent'), contacts=row.get('contacts'),
+                up=row.get('clearance_up_m'), down=row.get('clearance_down_m'), sep=sep)
+            if reply and (reply.get('http_error') or reply.get('error')):
+                print('command refused', name, json.dumps(body), json.dumps(reply)[:300])
+        if done:
+            print('both arrived', status.get('sim_time'))
+            break
+        t0 = time.time()
+        stepped = ask('/member/step', {'seconds': DT})
+        if first or 'http_error' in stepped or count % 25 == 0:
+            brief = {n: (round(r['north'], 1), round(r['east'], 1), round(r['height'], 1), r.get('state'),
+                         r.get('battery_percent')) for n, r in rows.items()}
+            print('t', status.get('sim_time'), 'wall', round(time.time() - t0, 2), json.dumps(brief),
+                  json.dumps(stepped)[:300], flush=True)
+        log('step', reply=stepped if len(json.dumps(stepped)) < 2000 else {'keys': list(stepped)})
+        first = False
+        status = ask('/member/status')
+    final = ask('/member/status')
+    print(json.dumps({'sim_time': final.get('sim_time'), 'phase': final.get('phase'), 'verdict': final.get('verdict'),
+                      'aircraft': [{k: r.get(k) for k in ('aircraft', 'north', 'east', 'height', 'state', 'arrived',
+                                                          'battery_percent', 'distance_to_goal')}
+                                   for r in final.get('aircraft', [])]}))
+
+
+if __name__ == '__main__':
+    main()

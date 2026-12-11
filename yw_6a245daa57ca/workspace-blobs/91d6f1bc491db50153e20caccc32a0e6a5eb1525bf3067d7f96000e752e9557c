@@ -1,0 +1,11 @@
+import json
+import math
+import subprocess
+
+snapshot = json.loads(subprocess.check_output(['ht-role', 'aircraft']))
+aircraft = snapshot['aircraft'][0]
+speed = math.hypot(aircraft['velocity_north'], aircraft['velocity_east'])
+if aircraft['distance_to_goal'] < 1.2 and speed < 1.0:
+    with open('flight-record.md', 'a') as record:
+        record.write(f"\n落地指令前 t={snapshot['sim_time']:.1f}s：距目标 {aircraft['distance_to_goal']} m，高 {aircraft['height']} m，水平速度 {speed:.2f} m/s。\n")
+    subprocess.run(['ht-role', 'fly', 'A1', 'land'], check=True)

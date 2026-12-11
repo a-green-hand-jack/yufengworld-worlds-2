@@ -1,0 +1,3 @@
+fly/logs/*.npy
+fly/__pycache__/
+fly/STOP

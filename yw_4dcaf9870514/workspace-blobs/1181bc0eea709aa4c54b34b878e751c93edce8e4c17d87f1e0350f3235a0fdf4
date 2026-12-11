@@ -1,0 +1,10 @@
+START ep2 sim 0.2 state landed pos 0.03 -0.09
+GATE approach [34.  26.9] normal [0.84 0.54] pre [27.3 22.6]
+ORANGE {'t': 13.2, 'pos': [27.49, 22.46, 4.42], 'bearing': 33.27857211286914, 'npx': 963, 'ndepth': 944}
+GATE refined [33.78 26.56] [0.77 0.63] hmid 4.34 w 5.35
+GATE passed 1 [33.78 26.56] t 19.6
+HOP 19.6 [40.2 31.5] -> [58.5  5.2] off 0 gates 1
+HOP 29.3 [59.1  4.8] -> [ 69.8 -25.4] off -15 gates 1
+HOP 38.9 [ 70.2 -25.6] -> [ 96.  -44.4] off 0 gates 1
+route point reached/skipped [ 90. -40.]
+HOP 48.6 [ 96.6 -44.5] -> [128.5 -42.2] off 0 gates 1

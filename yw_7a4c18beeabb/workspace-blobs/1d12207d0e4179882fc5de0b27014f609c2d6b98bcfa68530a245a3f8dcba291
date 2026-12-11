@@ -1,0 +1,8 @@
+{"kind": "takeoff", "name": "A2", "reply": {"accepted": true, "sim_time": 0.0}}
+{"kind": "takeoff", "name": "H2", "reply": {"accepted": true, "sim_time": 0.0}}
+{"kind": "step", "reply": {"events": [], "phase": "flying", "sim_time": 0.0, "waiting_for": ["pilot-a", "tower-north"]}}
+{"agl": 0.3, "batt": 20.6, "body": {"action": "velocity", "aircraft": "A2", "east": 0.0, "north": -3.0, "seconds": 1.0, "up": 2.5}, "contacts": [], "down": null, "e": -78.0, "h": 0.3, "info": {"dist_goal": 247.38633753705963, "h_target": 3.0, "s": 0.0, "v": 0.0, "v_cmd": 3.0, "xtrack": 0.0}, "kind": "cmd", "n": 192.0, "name": "A2", "reply": {"accepted": true, "sim_time": 0.0}, "sep": 156.00012820507553, "state": "landed", "t": 0.0, "up": null, "ve": -0.0, "vn": 0.0, "vu": 0.0}
+{"agl": 0.5, "batt": 20.6, "body": {"action": "velocity", "aircraft": "H2", "east": -3.0, "north": 0.0, "seconds": 1.0, "up": 2.5}, "contacts": [], "down": 0.4, "e": 78.0, "h": 0.5, "info": {"dist_goal": 247.38633753705963, "h_target": 3.0, "s": 0.0, "v": 0.0, "v_cmd": 3.0, "xtrack": 0.0}, "kind": "cmd", "n": 192.0, "name": "H2", "reply": {"accepted": true, "sim_time": 0.0}, "sep": 156.00012820507553, "state": "landed", "t": 0.0, "up": null, "ve": -0.0, "vn": 0.0, "vu": 0.0}
+{"kind": "step", "reply": {"http_error": 502, "said": "{\"error\": \"resource upstream unavailable\", \"reason\": \"the service on the host did not answer: the world's driver is not running, and it runs this service\"}"}}
+{"kind": "takeoff", "name": "A2", "reply": {"accepted": true, "sim_time": 0.0}}
+{"kind": "takeoff", "name": "H2", "reply": {"accepted": true, "sim_time": 0.0}}

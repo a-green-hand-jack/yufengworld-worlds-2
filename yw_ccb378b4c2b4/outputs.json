@@ -1,0 +1,1 @@
+{"world_id": "yw_ccb378b4c2b4", "source": "record", "as_of": 1796817952.919492, "complete": true, "members": {"pilot-a": {"commit": "23d19517ac6cc7fd890a07ce263162f0fa46b947", "file_count": 1, "truncated": false, "files": [{"path": "README.md", "size": 36, "sha": "ae98c6aa88a8ad5f0d1f7818b120e39bc8f9f270"}], "issues": {"open": 1, "closed": 1}, "pulls": {"open": 0, "merged": 0}}}}

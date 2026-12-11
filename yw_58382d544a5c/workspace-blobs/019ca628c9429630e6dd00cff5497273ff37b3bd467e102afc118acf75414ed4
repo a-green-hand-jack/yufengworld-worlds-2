@@ -1,0 +1,95 @@
+import argparse
+import json
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+
+def role(*arguments):
+    output = subprocess.check_output(['ht-role', *map(str, arguments)], text=True)
+    return json.loads(output)
+
+
+def record(entry):
+    with Path('telemetry.jsonl').open('a') as log:
+        log.write(json.dumps(entry, ensure_ascii=False) + '\n')
+
+
+def scan(tag):
+    plane = role('aircraft')['aircraft'][0]
+    cloud = []
+    for yaw in (0, -55, 55):
+        prefix = f'/tmp/{tag}_{yaw}'
+        role('camera', 'A1', '--yaw', yaw, '--pitch', 0, '--output', prefix + '.jpg', '--depth', prefix + '.npy')
+        depth = np.load(prefix + '.npy')[164:196, :]
+        zdepth = np.nanmedian(np.where(depth > 0.2, depth, np.nan), axis=0)
+        right = (np.arange(640) - 320) * zdepth / 320
+        angle = math.radians(plane['heading_deg'] + yaw)
+        north = plane['north'] + 0.25 + zdepth * math.cos(angle) - right * math.sin(angle)
+        east = plane['east'] + zdepth * math.sin(angle) + right * math.cos(angle)
+        cloud.extend(zip(north, east))
+    role('camera', 'A1', '--yaw', 0)
+    north, east = np.array(cloud).T
+    output = []
+    for axis, other, name in ((north, east, 'N'), (east, north, 'E')):
+        bins = np.arange(-30.25, 65, 0.5)
+        counts, _ = np.histogram(axis, bins)
+        for index in np.argsort(counts)[::-1][:8]:
+            slab = (axis >= bins[index]) & (axis < bins[index+1])
+            if counts[index] < 28:
+                continue
+            value = round(float(np.median(axis[slab])), 2)
+            limits = np.round(np.percentile(other[slab], [1, 99]), 2).tolist()
+            output.append((name, value, limits, int(counts[index])))
+    print(output, flush=True)
+    record({'scan': tag, 'position': [plane['north'], plane['east']], 'visible_slabs': output})
+
+
+def drive(north, east, speed, tolerance):
+    target = np.array([north, east])
+    integral = np.zeros(2)
+    for tick in range(55):
+        state = role('aircraft')
+        plane = state['aircraft'][0]
+        position = np.array([plane['north'], plane['east']])
+        measured = np.array([plane['velocity_north'], plane['velocity_east']])
+        error = target - position
+        distance = np.linalg.norm(error)
+        if distance < tolerance and np.linalg.norm(measured) < 0.72:
+            return
+        want = error * min(1.35, speed / max(0.01, distance))
+        clearance = 4.0
+        for hit in plane['obstacles']:
+            if hit['rises_to'] < 1:
+                continue
+            angle = math.radians(hit['bearing_deg'])
+            direction = np.array([math.cos(angle), math.sin(angle)])
+            clearance = min(clearance, hit['distance'])
+            if hit['distance'] < 2.4 and want @ direction > 0:
+                want -= direction * max(0, want @ direction - max(0, hit['distance']-1.25))
+        integral = np.clip(integral + (want - measured) * 0.13, -0.45, 0.45)
+        command = np.clip(want + 0.25 * (want - measured) + integral, -4, 4)
+        climb = float(np.clip(1.1 * (3.1-plane['agl_m'])-0.2*plane['velocity_up'], -1, 1))
+        record({'time': state['sim_time'], 'position': [*position, plane['agl_m']], 'velocity': measured.tolist(), 'target': target.tolist(), 'lidar_min': clearance, 'command': [*command, climb]})
+        print(state['sim_time'], position, measured, clearance, flush=True)
+        result = role('fly', 'A1', 'velocity', '--north', command[0], '--east', command[1], '--up', climb, '--seconds', 1.2, '--step-seconds', 0.6)
+        if result['phase'] != 'flying':
+            print(result)
+            record(result)
+            return
+    raise RuntimeError('Target not acquired')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--scan')
+    parser.add_argument('--target', nargs=2, type=float)
+    parser.add_argument('--speed', type=float, default=3.1)
+    parser.add_argument('--tolerance', type=float, default=0.55)
+    args = parser.parse_args()
+    if args.target:
+        drive(*args.target, args.speed, args.tolerance)
+    if args.scan:
+        scan(args.scan)

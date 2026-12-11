@@ -1,0 +1,4 @@
+#!/bin/bash
+export AIRSPACE_URL=$(ht-resource url airspace 2>/dev/null)
+cd /hutian/repo/tools
+exec /hutian/.venv/bin/python3 -u final.py

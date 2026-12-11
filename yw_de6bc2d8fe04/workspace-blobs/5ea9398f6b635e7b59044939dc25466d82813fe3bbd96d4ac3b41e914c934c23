@@ -1,0 +1,119 @@
+"""Offline kinematic stand-in for the airspace, to exercise fly.py before
+the single real attempt.  Not the environment: its verdicts mean nothing."""
+import math
+
+import numpy as np
+
+from sensing import CX, CY, FX, FY, MOUNT
+
+
+class SimAirspace:
+    name = 'A1'
+
+    def __init__(self, brief, start=(0.0, 0.0, 12.0), wind_push=0.15):
+        self._brief = brief
+        self.boxes = np.array([[o['north'][0], o['east'][0], o['bottom'], o['north'][1], o['east'][1], o['top']]
+                               for o in brief['obstacles']])
+        self.p = np.array(start, dtype=float)
+        self.v = np.zeros(3)
+        self.cmd = np.zeros(3)
+        self.cmd_left = 0.0
+        self.t = 0.0
+        self.yaw = 0.0
+        self.state = 'flying'
+        self.landing = False
+        self.verdict = None
+        self.min_clear = 99.0
+        self.wind_push = wind_push
+
+    def brief(self):
+        return self._brief
+
+    def _cast(self, origin, dirs):
+        lo = (self.boxes[None, :, :3] - origin[None, None, :])
+        hi = (self.boxes[None, :, 3:] - origin[None, None, :])
+        with np.errstate(divide='ignore', invalid='ignore'):
+            inv = 1.0 / dirs[:, None, :]
+            t0 = lo * inv
+            t1 = hi * inv
+        tmin = np.nanmax(np.minimum(t0, t1), axis=2)
+        tmax = np.nanmin(np.maximum(t0, t1), axis=2)
+        t = np.where((tmax >= tmin) & (tmax > 0), np.maximum(tmin, 0.0), np.inf)
+        return t.min(axis=1)
+
+    def status(self):
+        dirs = []
+        for b in range(0, 360, 2):
+            dirs.append([math.cos(math.radians(b)), math.sin(math.radians(b)), 0.0])
+        t = self._cast(self.p, np.array(dirs) + 1e-9)
+        self.min_clear = min(self.min_clear, float(t.min()))
+        obstacles = []
+        for b in range(0, 360, 30):
+            near = min(t[((b + off) % 360) // 2] for off in range(-14, 16, 2))
+            if near < 24.0:
+                obstacles.append({'bearing_deg': float(b), 'distance': round(float(near), 1), 'rises_to': 20.0})
+        goal = self._brief['your_aircraft']['A1']['goal']
+        row = {'aircraft': 'A1', 'north': round(self.p[0], 1), 'east': round(self.p[1], 1),
+               'height': round(self.p[2], 1), 'velocity_north': round(self.v[0], 1),
+               'velocity_east': round(self.v[1], 1), 'velocity_up': round(self.v[2], 1), 'heading_deg': 0.0,
+               'pitch_deg': 0.0, 'roll_deg': 0.0, 'battery_percent': 100.0, 'state': self.state,
+               'obstacles': obstacles, 'contacts': [],
+               'arrived': self.state == 'landed' and math.hypot(self.p[0] - goal[0], self.p[1] - goal[1]) < 2.6,
+               'distance_to_goal': round(math.hypot(self.p[0] - goal[0], self.p[1] - goal[1]), 1)}
+        return {'sim_time': round(self.t, 2), 'phase': 'ended' if self.verdict else 'flying',
+                'verdict': self.verdict, 'aircraft': [row]}, row
+
+    def step(self, seconds):
+        n = int(round(seconds / 0.02))
+        for _ in range(n):
+            if self.verdict:
+                break
+            if self.landing:
+                target = np.array([0.0, 0.0, -1.0])
+            else:
+                target = self.cmd if self.cmd_left > 0 else np.zeros(3)
+            dv = (target - self.v) / 0.25 * 0.02
+            norm = np.linalg.norm(dv)
+            if norm > 7.0 * 0.02:
+                dv *= 7.0 * 0.02 / norm
+            self.v += dv
+            self.p += (self.v + np.array([0.0, -self.wind_push, 0.0])) * 0.02
+            self.cmd_left -= 0.02
+            self.t += 0.02
+            if self.p[2] <= 0.05 and self.landing:
+                self.state = 'landed'
+                self.verdict = 'sim: landed'
+            if self._cast(self.p, np.array([[1e-9, 1e-9, 1.0]]))[0] == 0.0:
+                self.verdict = 'sim: inside a box (collision)'
+        return {'sim_time': round(self.t, 2), 'events': [], 'phase': 'flying'}
+
+    def command(self, action, step_seconds=None, **f):
+        if action == 'velocity':
+            self.cmd = np.array([f.get('north', 0.0), f.get('east', 0.0), f.get('up', 0.0)])
+            self.cmd_left = f.get('seconds', 1.0)
+        elif action == 'land':
+            self.landing = True
+        if step_seconds:
+            return self.step(step_seconds)
+        return {'accepted': True, 'events': []}
+
+    def gimbal(self, pitch_deg=None, yaw_deg=None):
+        self.yaw = yaw_deg or 0.0
+        return {}
+
+    def depth(self):
+        g = math.radians(self.yaw)
+        cf = np.array([math.cos(g), math.sin(g), 0.0])
+        cr = np.array([-math.sin(g), math.cos(g), 0.0])
+        cu = np.array([0.0, 0.0, 1.0])
+        origin = self.p + np.array([MOUNT[0], MOUNT[1], MOUNT[2]])
+        rows = np.arange(0, 180, 3)
+        cols = np.arange(0, 320, 2)
+        x = (cols[None, :] + 0.5 - CX) / FX
+        y = (rows[:, None] + 0.5 - CY) / FY
+        ray = cf[None, None, :] + x[..., None] * cr[None, None, :] - y[..., None] * cu[None, None, :]
+        z = self._cast(origin, ray.reshape(-1, 3) + 1e-9).reshape(len(rows), len(cols))
+        z = np.where(z < 30.0, z, 0.0)
+        out = np.zeros((180, 320), dtype=np.float32)
+        out[np.ix_(rows, cols)] = z
+        return out

@@ -1,0 +1,32 @@
+START ep2 sim 0.2 state landed pos 0.03 -0.09
+GATE approach [34.  26.9] normal [0.84 0.54] pre [27.3 22.6]
+ORANGE {'t': 13.2, 'pos': [27.49, 22.46, 4.42], 'bearing': 33.27857211286914, 'npx': 963, 'ndepth': 944}
+GATE refined [33.78 26.56] [0.77 0.63] hmid 4.34 w 5.35
+GATE passed 1 [33.78 26.56] t 19.6
+HOP 19.6 [40.2 31.5] -> [58.5  5.2] off 0 gates 1
+HOP 29.3 [59.1  4.8] -> [ 69.8 -25.4] off -15 gates 1
+HOP 38.9 [ 70.2 -25.6] -> [ 96.  -44.4] off 0 gates 1
+route point reached/skipped [ 90. -40.]
+HOP 48.6 [ 96.6 -44.5] -> [128.5 -42.2] off 0 gates 1
+HOP 59.1 [128.8 -42.2] -> [160.8 -39.9] off 0 gates 1
+route point reached/skipped [160. -40.]
+HOP 69.9 [161.3 -39.9] -> [192.2 -48.2] off -15 gates 1
+BLOCK 77.2 [185.2 -46.3] {'bearing_deg': 0.0, 'distance': 5.0, 'rises_to': 6.4}
+NO HOP [187. -47.]
+HOP 81.8 [184.9 -46.1] -> [204.3 -20.6] off 45 gates 1
+HOP 92.6 [204.5 -20.5] -> [229.9 -39.9] off 0 gates 1
+route point reached/skipped [230. -40.]
+NO HOP [230.2 -40.4]
+ORANGE {'t': 108.1, 'pos': [230.13, -39.94, 4.37], 'bearing': 63.88811499077701, 'npx': 32, 'ndepth': 17}
+toward orange bearing 63.9
+HOP 106.8 [230.2 -40.1] -> [198.4 -36.7] off 110 gates 1
+BLOCK 111.4 [222.6 -39.4] {'bearing_deg': 180.0, 'distance': 4.5, 'rises_to': 8.9}
+toward orange bearing 63.9
+NO HOP [219.9 -39.2]
+HOP 115.7 [222.7 -39.3] -> [246.8 -18.3] off 0 gates 1
+ORANGE {'t': 129.9, 'pos': [247.03, -18.21, 4.43], 'bearing': 84.22747043282615, 'npx': 43, 'ndepth': 43}
+GATE seen [249.8   3.7] [-0.58  0.82] npts 43 hmid 4.6 w 5.9
+GATE approach [249.8   3.7] normal [-0.58  0.82] pre [254.4  -2.8]
+ORANGE {'t': 137.0, 'pos': [254.65, -2.9, 4.46], 'bearing': 126.47170998643466, 'npx': 631, 'ndepth': 612}
+GATE refined [250.06   3.31] [-0.56  0.83] hmid 4.26 w 5.39
+GATE passed 2 [250.06   3.31] t 143.3

@@ -1,0 +1,152 @@
+#!/usr/bin/env python3
+"""Minimal baseline JPEG decoder (numpy only) -> HxWx3 uint8 RGB."""
+import numpy as np
+
+ZZ = np.array([0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48,
+               41, 34, 27, 20, 13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22,
+               15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55,
+               62, 63])
+_k = np.arange(8)
+_C = np.array([[(np.sqrt(0.5) if u == 0 else 1.0) * np.cos((2 * x + 1) * u * np.pi / 16)
+                for u in range(8)] for x in range(8)]) / 2  # C[x,u]
+
+
+def _huff(lengths, vals):
+    table, code, k = {}, 0, 0
+    for L in range(1, 17):
+        for _ in range(lengths[L - 1]):
+            table[(L, code)] = vals[k]
+            k += 1
+            code += 1
+        code <<= 1
+    return table
+
+
+class _Bits:
+    def __init__(self, data):
+        out = bytearray()
+        i = 0
+        while i < len(data):
+            b = data[i]
+            if b == 0xFF:
+                nb = data[i + 1]
+                if nb == 0:
+                    out.append(0xFF); i += 2; continue
+                if 0xD0 <= nb <= 0xD7:
+                    out += b"\xff" + bytes([nb]); i += 2; continue
+                break
+            out.append(b); i += 1
+        self.d = bytes(out)
+        self.pos = 0  # bit position
+
+    def bit(self):
+        byte = self.d[self.pos >> 3]
+        v = (byte >> (7 - (self.pos & 7))) & 1
+        self.pos += 1
+        return v
+
+    def bits(self, n):
+        v = 0
+        for _ in range(n):
+            v = (v << 1) | self.bit()
+        return v
+
+    def decode(self, table):
+        code = 0
+        for L in range(1, 17):
+            code = (code << 1) | self.bit()
+            if (L, code) in table:
+                return table[(L, code)]
+        raise ValueError("bad huffman code")
+
+    def align_restart(self):
+        self.pos = (self.pos + 7) & ~7
+        if self.d[self.pos >> 3] == 0xFF and 0xD0 <= self.d[(self.pos >> 3) + 1] <= 0xD7:
+            self.pos += 16
+
+
+def _ext(v, n):
+    return v - (1 << n) + 1 if n and v < (1 << (n - 1)) else v
+
+
+def decode(path):
+    data = open(path, "rb").read()
+    i = 2
+    qt, hts, comps, restart = {}, {}, [], 0
+    while True:
+        assert data[i] == 0xFF
+        m = data[i + 1]
+        L = int.from_bytes(data[i + 2:i + 4], "big")
+        seg = data[i + 4:i + 2 + L]
+        if m == 0xDB:
+            j = 0
+            while j < len(seg):
+                pq, tq = seg[j] >> 4, seg[j] & 15
+                n = 128 if pq else 64
+                q = np.frombuffer(seg[j + 1:j + 1 + n], dtype=">u2" if pq else "u1").astype(float)
+                qt[tq] = q; j += 1 + n
+        elif m == 0xC4:
+            j = 0
+            while j < len(seg):
+                tc, th = seg[j] >> 4, seg[j] & 15
+                lengths = list(seg[j + 1:j + 17]); n = sum(lengths)
+                hts[(tc, th)] = _huff(lengths, list(seg[j + 17:j + 17 + n])); j += 17 + n
+        elif m == 0xC0 or m == 0xC1:
+            H = int.from_bytes(seg[1:3], "big"); W = int.from_bytes(seg[3:5], "big")
+            for c in range(seg[5]):
+                cid, hv, tq = seg[6 + 3 * c:9 + 3 * c]
+                comps.append(dict(id=cid, h=hv >> 4, v=hv & 15, tq=tq))
+        elif m == 0xDD:
+            restart = int.from_bytes(seg[0:2], "big")
+        elif m == 0xDA:
+            ns = seg[0]
+            for c in range(ns):
+                cid, t = seg[1 + 2 * c], seg[2 + 2 * c]
+                for cc in comps:
+                    if cc["id"] == cid:
+                        cc["td"], cc["ta"] = t >> 4, t & 15
+            i = i + 2 + L
+            break
+        i += 2 + L
+    hmax = max(c["h"] for c in comps); vmax = max(c["v"] for c in comps)
+    mcux, mcuy = (W + 8 * hmax - 1) // (8 * hmax), (H + 8 * vmax - 1) // (8 * vmax)
+    planes = [np.zeros((mcuy * c["v"] * 8, mcux * c["h"] * 8)) for c in comps]
+    pred = [0] * len(comps)
+    bs = _Bits(data[i:])
+    nm = 0
+    for my in range(mcuy):
+        for mx in range(mcux):
+            if restart and nm and nm % restart == 0:
+                bs.align_restart(); pred = [0] * len(comps)
+            nm += 1
+            for ci, c in enumerate(comps):
+                for by in range(c["v"]):
+                    for bx in range(c["h"]):
+                        blk = np.zeros(64)
+                        t = bs.decode(hts[(0, c["td"])])
+                        pred[ci] += _ext(bs.bits(t), t)
+                        blk[0] = pred[ci]
+                        k = 1
+                        while k < 64:
+                            rs = bs.decode(hts[(1, c["ta"])])
+                            r, s = rs >> 4, rs & 15
+                            if s == 0:
+                                if r == 15: k += 16; continue
+                                break
+                            k += r
+                            blk[k] = _ext(bs.bits(s), s); k += 1
+                        coef = np.zeros(64); coef[ZZ] = blk * qt[c["tq"]]
+                        F = coef.reshape(8, 8)
+                        pix = _C @ F @ _C.T + 128
+                        y0 = (my * c["v"] + by) * 8; x0 = (mx * c["h"] + bx) * 8
+                        planes[ci][y0:y0 + 8, x0:x0 + 8] = pix
+    up = []
+    for c, p in zip(comps, planes):
+        p = np.repeat(np.repeat(p, vmax // c["v"], 0), hmax // c["h"], 1)
+        up.append(p[:H, :W])
+    if len(up) == 1:
+        rgb = np.stack([up[0]] * 3, -1)
+    else:
+        Y, Cb, Cr = up[0], up[1] - 128, up[2] - 128
+        rgb = np.stack([Y + 1.402 * Cr, Y - 0.344136 * Cb - 0.714136 * Cr, Y + 1.772 * Cb], -1)
+    return np.clip(rgb, 0, 255).astype(np.uint8)

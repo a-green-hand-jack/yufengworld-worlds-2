@@ -1,0 +1,17 @@
+GOTO c1 {'accepted': True, 'sim_time': 95.18}
+t=95.5 c1 n=40.1 e=-84.0 h=3.2 sp=0.5 d=19.9 up=None st=flying cmd=running
+t=95.9 c1 n=41.6 e=-83.9 h=3.1 sp=4.1 d=18.4 up=None st=flying cmd=running
+t=96.2 c1 n=42.6 e=-83.9 h=3.3 sp=5.4 d=17.4 up=None st=flying cmd=running
+t=96.6 c1 n=45.2 e=-84.1 h=2.9 sp=6.4 d=14.8 up=None st=flying cmd=running
+t=97.0 c1 n=47.6 e=-84.5 h=3.1 sp=6.9 d=12.4 up=None st=flying cmd=running
+t=97.3 c1 n=49.8 e=-84.0 h=3.0 sp=6.9 d=10.2 up=None st=flying cmd=running
+t=97.6 c1 n=52.2 e=-84.3 h=3.1 sp=6.5 d=7.8 up=None st=flying cmd=running
+t=97.9 c1 n=53.6 e=-84.2 h=3.4 sp=6.1 d=6.4 up=None st=flying cmd=running
+t=98.3 c1 n=55.8 e=-84.5 h=2.9 sp=5.2 d=4.2 up=None st=flying cmd=running
+t=98.6 c1 n=57.2 e=-84.0 h=3.2 sp=4.4 d=2.8 up=None st=flying cmd=running
+t=98.9 c1 n=58.6 e=-84.0 h=3.0 sp=3.6 d=1.4 up=None st=flying cmd=running
+t=99.2 c1 n=59.6 e=-84.3 h=3.3 sp=2.7 d=0.5 up=None st=flying cmd=running
+GOTO S1 {'accepted': True, 'sim_time': 99.42}
+t=99.8 S1 n=60.2 e=-84.1 h=2.9 sp=1.2 d=112.1 up=None st=flying cmd=running
+t=100.2 S1 n=60.5 e=-83.1 h=2.9 sp=3.8 d=111.1 up=None st=flying cmd=running
+t=100.5 S1 n=61.0 e=-81.8 h=3.1 sp=5.8 d=109.8 up=None st=flying cmd=running

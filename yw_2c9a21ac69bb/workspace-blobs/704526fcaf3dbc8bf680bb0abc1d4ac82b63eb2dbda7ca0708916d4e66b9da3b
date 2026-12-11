@@ -1,0 +1,10 @@
+import sys,math,time;sys.path.insert(0,'.')
+from ctl import *
+def hd(bearing,speed,climb,s=1.0):
+    r=sh('fly','A1','heading','--heading',str(bearing%360),'--speed',str(max(0,min(9,speed))),'--climb',str(max(-3,min(3,climb))),'--seconds',str(s),'--step-seconds',str(s))
+    assert 'err' not in r,r
+    return r
+def fwd(bearing=None):
+    sh('camera','A1','--pitch','0','--yaw','0','--output','/tmp/f.jpg','--depth','/tmp/f.npy')
+    d=np.load('/tmp/f.npy'); d=np.where(d<=0,99,d)
+    return d[50:130,100:220].min()

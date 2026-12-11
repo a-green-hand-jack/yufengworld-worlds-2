@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Fly one goto leg in lockstep with onboard monitoring; hover and report when the way ahead is blocked."""
+import argparse, json, math, os, subprocess, sys
+import numpy as np
+
+URL = subprocess.run(['ht-resource', 'url', 'airspace'], capture_output=True, text=True).stdout.strip()
+TOKEN = os.environ['HT_RESOURCE_TOKEN']
+LOG = '/hutian/repo/flight_log.jsonl'
+
+
+def role(*args):
+    out = subprocess.run(['ht-role', *map(str, args)], capture_output=True, text=True)
+    try:
+        return json.loads(out.stdout)
+    except Exception:
+        print('ERR', args, out.stdout[:300], out.stderr[:300]); return {}
+
+
+def state():
+    d = role('aircraft')
+    a = d['aircraft'][0]
+    a['sim_time'] = d['sim_time']; a['verdict'] = d.get('verdict'); a['phase'] = d.get('phase')
+    return a
+
+
+def depth():
+    raw = subprocess.run(['curl', '-s', '-H', f'Authorization: Bearer {TOKEN}', f'{URL}/member/camera/A1.depth'],
+                         capture_output=True).stdout
+    if len(raw) != 180 * 320 * 4:
+        return None
+    return np.frombuffer(raw, dtype='<f4').reshape(180, 320)
+
+
+def ahead(d, tilt_deg, half_w=1.6, up=1.3, down=1.3):
+    """Nearest valid depth inside the corridor ahead (camera frame rotated by tilt to level)."""
+    if d is None:
+        return None, 0
+    v, u = np.mgrid[0:180, 0:320]
+    z = d; x = (u - 160) / 160.0 * z; y = (v - 90) / 160.0 * z  # y down
+    t = math.radians(tilt_deg)  # camera pitched up by tilt
+    fwd = z * math.cos(t) - y * math.sin(t)
+    dn = y * math.cos(t) + z * math.sin(t)
+    m = (z > 0.3) & (np.abs(x) < half_w) & (dn < down) & (dn > -up)
+    if not m.any():
+        return None, 0
+    f = fwd[m]
+    return float(np.percentile(f, 2)), int(m.sum())
+
+
+def sectors(a):
+    return {int(o['bearing_deg']): (o['distance'], o['rises_to']) for o in a['obstacles']}
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('north', type=float); p.add_argument('east', type=float); p.add_argument('height', type=float)
+    p.add_argument('--speed', type=float, default=5.0)
+    p.add_argument('--dt', type=float, default=0.8)
+    p.add_argument('--max-t', type=float, default=30.0)
+    p.add_argument('--tol', type=float, default=1.5)
+    p.add_argument('--cam-yaw', type=float, default=None)
+    p.add_argument('--stop-dist', type=float, default=None)
+    p.add_argument('--pass-through', action='store_true', help='return when within tol without waiting to slow')
+    g = p.parse_args()
+    a = state()
+    if g.cam_yaw is None:
+        brg = math.degrees(math.atan2(g.east - a['east'], g.north - a['north']))
+        rel = (brg - a['heading_deg'] + 180) % 360 - 180
+        g.cam_yaw = max(-90, min(90, rel))
+    role('camera', 'A1', '--pitch', 0, '--yaw', round(g.cam_yaw, 1))
+    r = role('fly', 'A1', 'goto', '--north', g.north, '--east', g.east, '--height', g.height, '--speed', g.speed,
+             '--step-seconds', g.dt)
+    t0 = a['sim_time']
+    while True:
+        a = state(); d = depth()
+        tilt = a.get('camera_pitch_deg', 0.0)
+        near, n = ahead(d, tilt)
+        near_p, _ = ahead(d, tilt + a['pitch_deg'])
+        s = sectors(a)
+        dist = math.hypot(g.north - a['north'], g.east - a['east'])
+        spd = math.hypot(a['velocity_north'], a['velocity_east'])
+        rec = dict(t=a['sim_time'], n=a['north'], e=a['east'], h=a['height'], agl=a['agl_m'], hdg=a['heading_deg'],
+                   pitch=a['pitch_deg'], roll=a['roll_deg'], vn=a['velocity_north'], ve=a['velocity_east'],
+                   vu=a['velocity_up'], cu=a['clearance_up_m'], cd=a['clearance_down_m'], near=near, near_p=near_p,
+                   cam=(a.get('camera_pitch_deg'), a.get('camera_yaw_deg')), sect=s, state=a['state'],
+                   cmd=a['command'], batt=a['battery_percent'])
+        open(LOG, 'a').write(json.dumps(rec) + '\n')
+        sd = ' '.join(f"{k}:{v[0]:.0f}" for k, v in sorted(s.items()))
+        print(f"t={a['sim_time']:.1f} N={a['north']:.1f} E={a['east']:.1f} h={a['height']:.1f} hdg={a['heading_deg']:.0f} "
+              f"p={a['pitch_deg']:.0f} v={spd:.1f} vu={a['velocity_up']:.1f} cu={a['clearance_up_m']} near={near} nearp={near_p} n={n} dist={dist:.1f} | {sd}")
+        if a.get('verdict') or a['state'] not in ('flying',):
+            print('STATE', a['state'], a.get('verdict')); return
+        stop = g.stop_dist if g.stop_dist is not None else spd * spd / 5.0 + 5.0
+        blk = [x for x in (near, near_p) if x is not None]
+        if blk and min(blk) < min(stop, dist - 1.0):
+            role('fly', 'A1', 'hover'); print('BLOCKED: hover commanded', near, near_p, 'stop', stop); return
+        if dist < g.tol and (g.pass_through or spd < 1.0):
+            print('REACHED'); return
+        if a['sim_time'] - t0 > g.max_t:
+            print('TIMEOUT'); return
+        ev = role('step', '--seconds', g.dt)
+        if ev.get('events'):
+            print('EVENTS', ev['events'])
+
+
+main()

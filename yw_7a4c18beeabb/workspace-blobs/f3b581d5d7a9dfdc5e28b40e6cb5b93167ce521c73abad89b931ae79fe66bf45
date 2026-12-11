@@ -1,0 +1,307 @@
+#!/usr/bin/env python3
+"""pilot-a closed-loop flight of A1 and H1 round the clockwise ring (lockstep clock).
+
+Each tick: read /member/status, send one world-frame velocity command per aircraft
+(pursuit of a street-centreline path with rounded corners), advance the clock 0.2 s.
+Everything seen and sent is appended to log/flight_log.jsonl.
+"""
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+DT = 0.2            # lockstep horizon, s
+V_CRUISE = 9.0      # m/s on straights (rule limit 10)
+V_TURN = 5.0        # m/s through a 90 degree turn
+R_TURN = 8.0        # m
+A_DEC = 1.5         # m/s^2 assumed when planning the slow-down before a turn
+V_HARD = 9.2        # measured speed above which the command is cut back
+TRAIL_M = 15.0      # give way by speed inside this distance of a leader
+
+ROUTES = {
+    # street centrelines (north, east); cruise height; height on the last leg
+    'A1': {'pts': [(0, -78), (0, -26), (128, -26), (128, 78), (192, 78)], 'h': 8.5, 'h_last': 3.0},
+    'H1': {'pts': [(0, 78), (64, 78), (64, -26), (192, -26), (192, -78)], 'h': 8.5, 'h_last': 3.0},
+}
+
+URL = os.environ.get('AIRSPACE_URL') or subprocess.run(
+    ['ht-resource', 'url', 'airspace'], capture_output=True, text=True, check=True).stdout.strip()
+TOKEN = os.environ.get('HT_RESOURCE_TOKEN', '')
+OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+HERE = os.path.dirname(os.path.abspath(__file__))
+STATE_FILE = os.path.join(HERE, 'log', 'state.json')
+SAVED = json.load(open(STATE_FILE)) if os.path.exists(STATE_FILE) else {}
+UNTIL = float(sys.argv[1]) if len(sys.argv) > 1 else None     # stop (without stepping past it) at this sim time
+LOG = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'log', 'flight_log.jsonl'), 'a')
+
+
+def ask(path, body=None, timeout=900):
+    request = urllib.request.Request(
+        URL.rstrip('/') + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + TOKEN, 'Content-Type': 'application/json'})
+    for attempt in range(6):
+        try:
+            with OPENER.open(request, timeout=timeout) as answer:
+                return json.loads(answer.read())
+        except urllib.error.HTTPError as error:
+            said = error.read().decode('utf-8', 'replace')
+            return {'http_error': error.code, 'said': said[:500]}
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            log({'net_error': repr(error), 'path': path, 'attempt': attempt})
+            time.sleep(1.0)
+    return {'http_error': 0, 'said': 'unreachable'}
+
+
+def log(item):
+    LOG.write(json.dumps(item, ensure_ascii=False) + '\n')
+    LOG.flush()
+
+
+def build(pts, V_TURN=V_TURN, A_DEC=A_DEC):
+    """Dense path: list of (north, east, v_limit), 0.25 m apart, corners rounded at R_TURN."""
+    out = []
+
+    def line(a, b, v):
+        length = math.dist(a, b)
+        n = max(1, int(round(length / 0.25)))
+        for i in range(n):
+            f = i / n
+            out.append((a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, v))
+
+    cur = pts[0]
+    for i in range(1, len(pts) - 1):
+        p, q, r = pts[i - 1], pts[i], pts[i + 1]
+        u = ((q[0] - p[0]) / math.dist(p, q), (q[1] - p[1]) / math.dist(p, q))
+        w = ((r[0] - q[0]) / math.dist(q, r), (r[1] - q[1]) / math.dist(q, r))
+        a = (q[0] - u[0] * R_TURN, q[1] - u[1] * R_TURN)
+        b = (q[0] + w[0] * R_TURN, q[1] + w[1] * R_TURN)
+        c = (a[0] + w[0] * R_TURN, a[1] + w[1] * R_TURN)
+        line(cur, a, V_CRUISE)
+        steps = int(round(R_TURN * math.pi / 2 / 0.25))
+        for k in range(steps):
+            t = (math.pi / 2) * k / steps
+            # from a (c - w R) sweeping towards b (c + u R)
+            out.append((c[0] - w[0] * R_TURN * math.cos(t) + u[0] * R_TURN * math.sin(t),
+                        c[1] - w[1] * R_TURN * math.cos(t) + u[1] * R_TURN * math.sin(t), V_TURN))
+        cur = b
+    line(cur, pts[-1], V_CRUISE)
+    out.append((pts[-1][0], pts[-1][1], 0.0))
+    s = [0.0]
+    for i in range(1, len(out)):
+        s.append(s[-1] + math.dist(out[i][:2], out[i - 1][:2]))
+    v = [p[2] for p in out]
+    for i in range(len(out) - 2, -1, -1):     # slow down in time for what is ahead
+        v[i] = min(v[i], math.sqrt(v[i + 1] ** 2 + 2 * A_DEC * (s[i + 1] - s[i])))
+    return [(out[i][0], out[i][1], v[i], s[i]) for i in range(len(out))]
+
+
+class Plane:
+    def __init__(self, name):
+        self.name = name
+        self.path = build(ROUTES[name]['pts'])
+        self.total = self.path[-1][3]
+        self.last_leg = self.total - math.dist(ROUTES[name]['pts'][-1], ROUTES[name]['pts'][-2]) + R_TURN
+        self.i = 0
+        self.mode = 'ground'      # ground -> fly -> land -> done
+        self.s = 0.0
+        self.first = True
+        saved = SAVED.get(name)
+        if saved:                 # resumed after a checkpoint
+            self.mode, self.tuned, self.a_est = saved['mode'], saved['tuned'], saved['a_est']
+            self.ground_ticks = saved.get('ground_ticks', 0)
+            if saved.get('build'):
+                self.build_args = saved['build']
+                self.path = build(ROUTES[name]['pts'], **saved['build'])
+
+    def save(self):
+        return {'mode': self.mode, 'tuned': getattr(self, 'tuned', False), 'a_est': getattr(self, 'a_est', 0.0),
+                'ground_ticks': getattr(self, 'ground_ticks', 0), 'build': getattr(self, 'build_args', None)}
+
+    def index_at(self, s):
+        j = self.i
+        while j < len(self.path) - 1 and self.path[j][3] < s:
+            j += 1
+        return j
+
+    def command(self, st, others):
+        """others: list of (north, east, height) of aircraft that may be a leader."""
+        name = self.name
+        if st.get('arrived') or self.mode == 'done':
+            self.mode = 'done'
+            return None
+        n, e, h = st['north'], st['east'], st['height']
+        agl = st.get('agl_m', h)
+        vn, ve, vu = st['velocity_north'], st['velocity_east'], st['velocity_up']
+        speed = math.sqrt(vn * vn + ve * ve + vu * vu)
+        goal = self.path[-1]
+        d_goal = math.dist((n, e), goal[:2])
+        if self.mode == 'ground':
+            self.ground_ticks = getattr(self, 'ground_ticks', 0) + 1
+            if agl < 1.0 and self.ground_ticks <= 25 and not getattr(self, 'takeoff_refused', False):
+                if self.ground_ticks == 1 or (self.ground_ticks % 5 == 0 and st.get('state') == 'landed'
+                                              and not st.get('command')):
+                    return {'aircraft': name, 'action': 'takeoff', 'height': ROUTES[name]['h']}
+                return None
+            self.mode = 'fly'
+        if self.mode == 'land':
+            if st.get('state') == 'landed':
+                self.mode = 'done'
+                return None
+            if d_goal > 2.2 and agl > 1.0:   # drifted while descending: go back over the goal
+                self.mode = 'fly'
+            else:
+                return None
+        # closest path point, searching forward only
+        best, best_d = self.i, 1e9
+        for j in range(self.i, len(self.path) if self.first else min(len(self.path), self.i + 240)):
+            d = math.dist((n, e), self.path[j][:2])
+            if d < best_d:
+                best, best_d = j, d
+        self.i = best
+        self.first = False
+        self.s = self.path[best][3]
+        # measured acceleration on the first straight; a sluggish airframe gets slower turns
+        prev = getattr(self, 'prev_speed', None)
+        self.prev_speed = speed
+        if prev is not None and getattr(self, 'accelerating', False) and not getattr(self, 'tuned', False):
+            self.a_est = max(getattr(self, 'a_est', 0.0), (speed - prev) / DT)
+        if self.s >= 25.0 and not getattr(self, 'tuned', False):
+            self.tuned = True
+            a_est = getattr(self, 'a_est', 0.0)
+            log({'event': 'a_est', 'aircraft': name, 'a_est': a_est})
+            if 0.2 < a_est < 2.5:
+                self.build_args = {'V_TURN': max(2.0, min(V_TURN, math.sqrt(0.8 * a_est * R_TURN))),
+                                   'A_DEC': max(0.5, 0.6 * a_est)}
+                self.path = build(ROUTES[name]['pts'], **self.build_args)
+        v_plan = self.path[self.index_at(self.s + 0.3 * speed)][2]
+        remaining = self.total - self.s
+        v_t = v_plan
+        if remaining < 30:                   # final straight: speed from the distance to the goal itself
+            v_t = min(V_CRUISE, 0.3 + 0.5 * d_goal, 0.3 + math.sqrt(2 * A_DEC * d_goal))
+        if best_d > 3.0:
+            v_t = min(v_t, 3.0)
+        # give way by speed, never by stopping
+        heading = (vn, ve)
+        for (on, oe, oh) in others:
+            rel = (on - n, oe - e)
+            dist = math.sqrt(rel[0] ** 2 + rel[1] ** 2 + (oh - h) ** 2)
+            ahead = rel[0] * heading[0] + rel[1] * heading[1] > 0
+            if dist < TRAIL_M and ahead:
+                v_t = min(v_t, 2.5)
+            elif dist < 2 * TRAIL_M and ahead:
+                v_t = min(v_t, 5.0)
+        if speed > V_HARD:
+            v_t = min(v_t, max(2.0, V_CRUISE - 2.0 * (speed - V_HARD)))
+        look = self.path[self.index_at(self.s + max(2.0, 0.5 * speed))]
+        dn, de = look[0] - n, look[1] - e
+        dd = math.hypot(dn, de)
+        if remaining < 2.0 or dd < 0.3:
+            dn, de = goal[0] - n, goal[1] - e
+            dd = math.hypot(dn, de)
+        if d_goal < 1.5 and math.hypot(vn, ve) < 1.0:
+            self.mode = 'land'
+            return {'aircraft': name, 'action': 'land'}
+        if dd > 1e-6 and (de / dd < -0.7 or dn / dd > 0.7):
+            v_t = min(v_t, 8.4)             # wind (north 1.3, east -2.0) is behind on west- and northbound legs
+        self.accelerating = v_t - speed > 2.0
+        cn, ce = (v_t * dn / dd, v_t * de / dd) if dd > 1e-6 else (0.0, 0.0)
+        h_t = ROUTES[name]['h_last'] if self.s > self.last_leg else ROUTES[name]['h']
+        if remaining < 12:
+            h_t = min(h_t, 2.0)
+        up = max(-1.5, min(2.0, 1.0 * (h_t - h)))
+        return {'aircraft': name, 'action': 'velocity', 'north': round(cn, 3), 'east': round(ce, 3),
+                'up': round(up, 3), 'seconds': 1.0}
+
+
+def contacts_of(st):
+    """Other aircraft this one's sensors reach, as (north, east, height) when the report allows it."""
+    found = []
+    for c in st.get('contacts') or []:
+        try:
+            if 'north' in c and 'east' in c:
+                found.append((float(c['north']), float(c['east']), float(c.get('height', st['height']))))
+            elif 'bearing_deg' in c and 'distance' in c:
+                b = math.radians(float(c['bearing_deg']))
+                d = float(c['distance'])
+                found.append((st['north'] + d * math.cos(b), st['east'] + d * math.sin(b),
+                              float(c.get('height', st['height']))))
+        except (TypeError, ValueError, KeyError):
+            pass
+    return found
+
+
+def main():
+    planes = {name: Plane(name) for name in ROUTES}
+    log({'event': 'start', 'wall': time.time(), 'url_set': bool(URL), 'dt': DT})
+    ticks = 0
+    while True:
+        status = ask('/member/status')
+        if 'http_error' in status:
+            log({'event': 'status_error', 'status': status})
+            print('status error', status, flush=True)
+            if ticks == 0:
+                return 2
+            time.sleep(1.0)
+            ticks += 1
+            if ticks > 5000:
+                return 3
+            continue
+        sim = status.get('sim_time')
+        craft = {a['aircraft']: a for a in status.get('aircraft', [])}
+        sent = {}
+        for name, plane in planes.items():
+            st = craft.get(name)
+            if st is None:
+                continue
+            others = contacts_of(st)
+            if name == 'H1' and 'A1' in craft and not craft['A1'].get('arrived'):
+                a = craft['A1']
+                others.append((a['north'], a['east'], a['height']))
+            body = plane.command(st, others)
+            if body:
+                sent[name] = {'cmd': body, 'answer': ask('/member/command', body)}
+                if body['action'] == 'takeoff' and 'http_error' in sent[name]['answer']:
+                    plane.takeoff_refused = True
+        log({'t': sim, 'step': status.get('step'), 'phase': status.get('phase'), 'verdict': status.get('verdict'),
+             'craft': {k: {f: v.get(f) for f in ('north', 'east', 'height', 'agl_m', 'velocity_north',
+                                                  'velocity_east', 'velocity_up', 'battery_percent', 'state',
+                                                  'arrived', 'contacts', 'clearance_up_m', 'pitch_deg',
+                                                  'roll_deg', 'command')}
+                       for k, v in craft.items()},
+             'mode': {k: p.mode for k, p in planes.items()}, 's': {k: round(p.s, 1) for k, p in planes.items()},
+             'sent': sent})
+        if ticks % 10 == 0:
+            print('t', sim, {k: (round(v['north'], 1), round(v['east'], 1), round(v['height'], 1),
+                                 v.get('battery_percent'), v.get('state')) for k, v in craft.items()},
+                  {k: p.mode for k, p in planes.items()}, flush=True)
+        if status.get('verdict') is not None or status.get('phase') not in ('flying', None):
+            log({'event': 'end', 'status': status})
+            print('HUTIAN_WAKE: flight ended', json.dumps(status.get('verdict'))[:400], flush=True)
+            return 0
+        json.dump({k: p.save() for k, p in planes.items()}, open(STATE_FILE, 'w'))
+        if UNTIL is not None and sim is not None and sim >= UNTIL - 1e-6:
+            report = {k: {'north': round(v['north'], 1), 'east': round(v['east'], 1), 'height': round(v['height'], 1),
+                          'ground_speed': round(math.hypot(v['velocity_north'], v['velocity_east']), 1),
+                          'battery': v.get('battery_percent'), 's': round(planes[k].s, 1)} for k, v in craft.items()}
+            log({'event': 'checkpoint', 't': sim, 'report': report})
+            print('CHECKPOINT t', sim, json.dumps(report), flush=True)
+            return 0
+        done = all(p.mode == 'done' for p in planes.values())
+        horizon = 2.0 if done else DT
+        if UNTIL is not None:
+            horizon = max(0.02, min(horizon, UNTIL - sim))
+        stepped = ask('/member/step', {'seconds': round(horizon, 3)})
+        if ticks < 3 or 'http_error' in stepped or stepped.get('events') or stepped.get('wake'):
+            log({'event': 'step_answer', 'answer': stepped})
+        if 'http_error' in stepped:
+            print('step error', stepped, flush=True)
+            time.sleep(1.0)
+        ticks += 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

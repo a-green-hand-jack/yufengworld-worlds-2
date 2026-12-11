@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""Closed-loop flight of A1: canyon legs, cautious exploration, chase and landing on the moving goal.
+
+Runs at ~12 Hz on body-frame `stick` commands with heading held north (no yaw at speed:
+the built-in path follower lost control yawing through a corner in episode 1).
+"""
+import json, math, os, sys, time
+import numpy as np
+from api import ask, status, cmd
+
+W = 2 * math.pi / 36.0
+CTL = '/hutian/repo/ctl'
+AMAX = 2.2          # m/s^2, commanded horizontal acceleration limit
+DT = 0.08
+
+
+def goal_vel(t):
+    """Goal velocity from the episode-1 fit: N=315+2.2 sin(wt), E=-27.6+0.34 t+3.6 cos(wt)."""
+    return 2.2 * W * math.cos(W * t), 0.34 - 3.6 * W * math.sin(W * t)
+
+
+def clamp(x, lo, hi):
+    return lo if x < lo else hi if x > hi else x
+
+
+def wrap(d):
+    return (d + 180.0) % 360.0 - 180.0
+
+
+class Pilot:
+    def __init__(self, logpath):
+        self.log = open(logpath, 'a')
+        self.vc = [0.0, 0.0]
+        self.hist = []
+        self.frame_t = -1.0
+        self.prof = None        # (frame sim time, {height bin: min forward distance})
+        self.gyaw = 0.0
+        self.last_depth_wall = 0.0
+        self.note = ''
+        self.ended = False
+        self.poll()
+
+    # --- sensing
+    def poll(self):
+        s = status()
+        if 'aircraft' not in s:
+            return False
+        self.s = s
+        a = self.a = s['aircraft'][0]
+        self.t = s['sim_time']
+        self.n, self.e, self.h = a['north'], a['east'], a['height']
+        self.vn, self.ve = a['velocity_north'], a['velocity_east']
+        self.hd = a['heading_deg']
+        self.ob = {int(round(o['bearing_deg'])): o['distance'] for o in a['obstacles']}
+        self.hist.append((self.t, a['pitch_deg'], a['roll_deg'], self.h))
+        del self.hist[:-60]
+        if s.get('phase') != 'flying' or a['state'] == 'crashed':
+            self.ended = True
+        return True
+
+    def write(self, **kw):
+        a = self.a
+        row = dict(t=self.t, n=self.n, e=self.e, h=self.h, vn=self.vn, ve=self.ve, vu=a['velocity_up'], hd=self.hd,
+                   r=a['roll_deg'], p=a['pitch_deg'], agl=a['agl_m'], up=a['clearance_up_m'], dn=a['clearance_down_m'],
+                   goal=a['goal'], st=a['state'], ob=self.ob, con=a['contacts'], bat=a['battery_percent'],
+                   vc=self.vc, note=self.note, arrived=a['arrived'])
+        row.update(kw)
+        self.log.write(json.dumps(row) + '\n')
+        self.log.flush()
+
+    def gimbal(self, yaw):
+        if abs(yaw - self.gyaw) > 1 or self.frame_t < 0:
+            ask('/member/gimbal', {'aircraft': 'A1', 'pitch_deg': 0.0, 'yaw_deg': yaw})
+            self.gyaw = yaw
+            self.prof = None
+
+    def depth(self):
+        """Forward corridor profile from the depth camera: per 0.5 m height bin, nearest obstacle distance."""
+        now = time.time()
+        if now - self.last_depth_wall < 0.35:
+            return
+        self.last_depth_wall = now
+        try:
+            raw, hdr = ask('/member/camera/A1.depth', raw=True)
+        except Exception:
+            return
+        if not isinstance(hdr, dict) or 'x-depth-width' not in hdr:
+            return
+        ft = float(hdr.get('x-sim-time', self.t))
+        if ft <= self.frame_t:
+            return
+        self.frame_t = ft
+        w, hgt = int(hdr['x-depth-width']), int(hdr['x-depth-height'])
+        d = np.frombuffer(raw, dtype='<f4').reshape(hgt, w)[::2, ::2]
+        t, pitch, roll, h = min(self.hist, key=lambda r: abs(r[0] - ft))
+        if abs(roll) > 14 or abs(pitch) > 22:
+            return
+        v, u = np.mgrid[0:hgt:2, 0:w:2]
+        ok = (d > 1.0) & (d < 26.0)
+        Z = d[ok]
+        x = (u[ok] - 160.0) / 160.0 * Z
+        y = (v[ok] - 90.0) / 160.0 * Z
+        rr = math.radians(roll)
+        x, y = x * math.cos(rr) - y * math.sin(rr), x * math.sin(rr) + y * math.cos(rr)
+        phi = math.radians(-pitch)
+        down = Z * math.sin(phi) + y * math.cos(phi)
+        fwd = Z * math.cos(phi) - y * math.sin(phi)
+        hp = h - down
+        m = (np.abs(x) < 1.6) & (fwd > 1.5) & (hp > 1.2) & (hp < 21.0)
+        prof = {}
+        if m.any():
+            bins = np.floor(hp[m] * 2).astype(int)
+            f = fwd[m]
+            for b in np.unique(bins):
+                fb = np.sort(f[bins == b])
+                if len(fb) >= 6:
+                    prof[int(b)] = float(fb[4])
+        self.prof = (ft, prof, h)
+
+    def block_dist(self, hh, lo=1.2, hi=1.6):
+        """Nearest corridor obstacle within [hh-lo, hh+hi], corrected for frame age; None when no fresh frame."""
+        if self.prof is None or self.t - self.prof[0] > 2.5:
+            return None
+        ft, prof, _ = self.prof
+        ds = [dd for b, dd in prof.items() if hh - lo <= b * 0.5 + 0.25 <= hh + hi]
+        dmin = min(ds) if ds else 99.0
+        speed = math.hypot(self.vn, self.ve)
+        return dmin - speed * max(0.0, self.t - ft)
+
+    def free_height(self, dblock):
+        """A height whose corridor is clear beyond the blocking obstacle, nearest to the current one."""
+        ft, prof, h0 = self.prof
+        reach = max(3.0, 0.5 * max(dblock, 4.0))       # heights the camera actually sees at that distance
+        best = None
+        for b in range(4, 38):
+            hh = b * 0.5 + 0.25
+            if abs(hh - h0) > reach:
+                continue
+            if all(prof.get(bb, 99.0) > dblock + 7.0 for bb in range(b - 3, b + 4)):
+                if best is None or abs(hh - self.h) < abs(best - self.h):
+                    best = hh
+        return best
+
+    # --- actuation
+    def send(self, vn, ve, vup, dt=DT):
+        dn, de = vn - self.vc[0], ve - self.vc[1]
+        m = math.hypot(dn, de)
+        lim = AMAX * max(dt, 0.05)
+        if m > lim:
+            dn, de = dn * lim / m, de * lim / m
+        self.vc = [self.vc[0] + dn, self.vc[1] + de]
+        sp = math.hypot(*self.vc)
+        if sp > 8.0:
+            self.vc = [self.vc[0] * 8.0 / sp, self.vc[1] * 8.0 / sp]
+        hr = math.radians(self.hd)
+        fwd = self.vc[0] * math.cos(hr) + self.vc[1] * math.sin(hr)
+        right = -self.vc[0] * math.sin(hr) + self.vc[1] * math.cos(hr)
+        yr = clamp(1.5 * wrap(0.0 - self.hd), -15.0, 15.0)
+        cmd('stick', forward=round(fwd, 3), right=round(right, 3), up=round(clamp(vup, -1.5, 2.0), 3),
+            yaw_rate=round(yr, 2), seconds=0.6)
+
+    def repulse(self):
+        rn = re = 0.0
+        for b, dd in self.ob.items():
+            if dd < 2.5:
+                k = (2.5 - dd) * 1.2
+                rn -= k * math.cos(math.radians(b))
+                re -= k * math.sin(math.radians(b))
+        return rn, re
+
+    def tick(self, t0):
+        rest = DT - (time.time() - t0)
+        if rest > 0:
+            time.sleep(rest)
+
+    # --- behaviours
+    def takeoff(self):
+        self.note = 'takeoff'
+        print('takeoff', cmd('takeoff'), flush=True)
+        t_end = time.time() + 15
+        while time.time() < t_end and not self.ended:
+            self.poll()
+            self.write()
+            c = self.a.get('command') or {}
+            if self.a['state'] == 'flying' and (self.h > 1.6 or c.get('status') == 'done'):
+                break
+            time.sleep(0.1)
+
+    def leg(self, p0, p1, h, vmax, v_end=1.0, cautious=False, name='leg'):
+        """Follow the straight line p0->p1 (north, east); axis-aligned legs centre on the walls by lidar."""
+        self.note = name
+        L = math.hypot(p1[0] - p0[0], p1[1] - p0[1])
+        un, ue = (p1[0] - p0[0]) / L, (p1[1] - p0[1]) / L
+        rn, re = -ue, un                       # unit vector to the right of travel
+        brg = int(round(math.degrees(math.atan2(ue, un)) / 90.0)) * 90 % 360
+        axis = abs(wrap(math.degrees(math.atan2(ue, un)) - brg)) < 3
+        self.gimbal(clamp(wrap(brg - 0.0), -90, 90))
+        href = h
+        stopped_since = None
+        last = time.time()
+        print('%s start t=%.1f' % (name, self.t), flush=True)
+        while not self.ended:
+            t0 = time.time()
+            if not self.poll():
+                time.sleep(0.05)
+                continue
+            dt, last = t0 - last, t0
+            s = (self.n - p0[0]) * un + (self.e - p0[1]) * ue
+            off = (self.n - p0[0]) * rn + (self.e - p0[1]) * re
+            src = 'tel'
+            if axis:
+                dr, dl = self.ob.get((brg + 90) % 360), self.ob.get((brg + 270) % 360)
+                if dr and dl and 12.0 < dr + dl < 16.5 and min(dr, dl) > 3.0:
+                    off = (dl - dr) / 2.0
+                    src = 'lidar'
+            rem = L - s
+            if rem < 0.8 or (v_end > 0.5 and rem < 1.5):
+                break
+            v = min(vmax, math.sqrt(v_end ** 2 + 2 * 1.6 * max(rem - 1.0, 0.0)))
+            info = {}
+            if cautious:
+                self.depth()
+                db = self.block_dist(href)
+                df = self.ob.get(brg)
+                info = dict(db=db, df=df, href=href)
+                if db is None:
+                    v = min(v, 1.5)
+                else:
+                    v = min(v, math.sqrt(2 * 1.5 * max(db - 7.0, 0.0)))
+                    if db < 11.0 and self.prof is not None:
+                        nh = self.free_height(max(db, 2.0))
+                        info['nh'] = nh
+                        if nh is not None and abs(nh - href) > 0.4:
+                            print('%s t=%.1f blocked at %.1f m ahead (N%.1f E%.1f h%.1f): height -> %.1f'
+                                  % (name, self.t, db, self.n, self.e, self.h, nh), flush=True)
+                            href = nh
+                        elif nh is None and math.hypot(self.vn, self.ve) < 0.6:
+                            stopped_since = stopped_since or self.t
+                            if self.t - stopped_since > 4.0:
+                                print('%s t=%.1f BLOCKED no free height, db=%.1f at N%.1f E%.1f h%.1f prof=%s'
+                                      % (name, self.t, db, self.n, self.e, self.h,
+                                         sorted(self.prof[1].items())), flush=True)
+                                return 'blocked'
+                        else:
+                            stopped_since = None
+                if df is not None and df < 16.0:
+                    v = min(v, 2.5)
+                if abs(href - self.h) > 0.8:
+                    v = min(v, 0.8)
+            lat = clamp(-0.9 * off, -1.5, 1.5)
+            xn, xe = self.repulse()
+            self.send(un * v + rn * lat + xn, ue * v + re * lat + xe, 1.0 * (href - self.h), dt)
+            self.write(s=s, off=off, src=src, v=v, **info)
+            self.tick(t0)
+        print('%s end t=%.1f N%.1f E%.1f h%.1f' % (name, self.t, self.n, self.e, self.h), flush=True)
+        return 'done'
+
+    def hold(self, seconds=None, name='hold'):
+        """Hover at the current point; pick up ctl/next.json when it appears."""
+        self.note = name
+        pn, pe, ph = self.n, self.e, self.h
+        t_end = None if seconds is None else self.t + seconds
+        last = time.time()
+        print('%s at N%.1f E%.1f h%.1f t=%.1f' % (name, pn, pe, ph, self.t), flush=True)
+        while not self.ended:
+            t0 = time.time()
+            self.poll()
+            dt, last = t0 - last, t0
+            xn, xe = self.repulse()
+            self.send(clamp(0.8 * (pn - self.n), -1.5, 1.5) + xn, clamp(0.8 * (pe - self.e), -1.5, 1.5) + xe,
+                      1.0 * (ph - self.h), dt)
+            self.write()
+            path = os.path.join(CTL, 'next.json')
+            if os.path.exists(path):
+                try:
+                    plan = json.load(open(path))
+                    os.rename(path, os.path.join(CTL, 'taken-%d.json' % int(time.time())))
+                    return plan
+                except ValueError:
+                    pass
+            if t_end is not None and self.t > t_end:
+                return None
+            if self.t > 283:
+                return {'then': 'land'}
+            self.tick(t0)
+        return None
+
+    def chase(self, h=6.0, vmax=4.0):
+        """Fly to the moving goal with velocity feed-forward, descend on it and land."""
+        self.note = 'chase'
+        print('chase start t=%.1f N%.1f E%.1f goal=%s' % (self.t, self.n, self.e, self.a['goal']), flush=True)
+        last = time.time()
+        href = h
+        descending = False
+        landing = False
+        while not self.ended:
+            t0 = time.time()
+            self.poll()
+            dt, last = t0 - last, t0
+            a = self.a
+            if landing:
+                self.write()
+                if a['state'] == 'landed':
+                    print('landed t=%.1f arrived=%s dist=%.2f' % (self.t, a['arrived'], a['distance_to_goal']), flush=True)
+                    if a['arrived']:
+                        return 'arrived'
+                    if self.t < 270:
+                        print('landed outside the goal radius: taking off again', flush=True)
+                        self.takeoff()
+                        landing = descending = False
+                        self.vc = [0.0, 0.0]
+                        continue
+                    return 'missed'
+                time.sleep(0.1)
+                continue
+            gn, ge = a['goal']
+            gvn, gve = goal_vel(self.t)
+            # lead the goal by the tracking lag
+            en, ee = gn + 0.4 * gvn - self.n, ge + 0.4 * gve - self.e
+            dist = math.hypot(en, ee)
+            brg = math.degrees(math.atan2(ee, en))
+            far = dist > 5.0
+            vlim = min(vmax, math.sqrt(2 * 1.2 * dist)) if far else 0.9 * dist
+            info = {}
+            if far:
+                self.gimbal(clamp(round(wrap(brg) / 90.0) * 90.0, -90, 90))
+                self.depth()
+                db = self.block_dist(href)
+                info['db'] = db
+                if db is None:
+                    vlim = min(vlim, 1.5)
+                else:
+                    vlim = min(vlim, math.sqrt(2 * 1.5 * max(min(db, dist + 8.0) - 7.0, 0.0)) if db < dist + 2 else vlim)
+                    if db < 11.0 and db < dist and self.prof is not None:
+                        nh = self.free_height(max(db, 2.0))
+                        if nh is not None and abs(nh - href) > 0.4:
+                            print('chase t=%.1f blocked at %.1f: height -> %.1f' % (self.t, db, nh), flush=True)
+                            href = nh
+            vn = gvn + (en / dist * vlim if dist > 1e-3 else 0.0)
+            ve = gve + (ee / dist * vlim if dist > 1e-3 else 0.0)
+            rel = math.hypot(self.vn - gvn, self.ve - gve)
+            agl = a['agl_m'] if a['agl_m'] is not None else self.h
+            if not descending and dist < 1.0 and rel < 0.8:
+                descending = True
+                print('descending t=%.1f dist=%.2f' % (self.t, dist), flush=True)
+            vup = 1.0 * (href - self.h)
+            if descending:
+                if dist > 2.0:
+                    vup = 0.0
+                else:
+                    vup = -0.9 if agl > 1.5 else -0.45
+                if agl < 0.5 and dist < 1.8:
+                    print('land t=%.1f dist=%.2f agl=%.2f %s' % (self.t, dist, agl, cmd('land')), flush=True)
+                    landing = True
+                    self.write(dist=dist)
+                    continue
+            if self.t > 283 and not landing:
+                print('time is nearly out: landing here', cmd('land'), flush=True)
+                landing = True
+                continue
+            xn, xe = self.repulse()
+            self.send(vn + xn, ve + xe, vup, dt)
+            self.write(dist=dist, rel=rel, desc=descending, **info)
+            self.tick(t0)
+        return 'ended'
+
+
+def run_plan(p, plan):
+    for lg in plan.get('legs', []):
+        frm = lg.get('from', [p.n, p.e])
+        r = p.leg(frm, lg['to'], lg.get('h', 5.0), lg.get('vmax', 3.0), lg.get('v_end', 1.0),
+                  lg.get('cautious', True), lg.get('name', 'leg'))
+        if r != 'done' or p.ended:
+            return 'hold'
+    return plan.get('then', 'hold')
+
+
+def main():
+    os.makedirs(CTL, exist_ok=True)
+    plan = json.load(open(sys.argv[1]))
+    pre = status()
+    print('pre phase=%s t=%s' % (pre.get('phase'), pre.get('sim_time')), flush=True)
+    if 'aircraft' not in pre:
+        print('no status: %s' % pre, flush=True)
+        return
+    if '--reset' in sys.argv:
+        print('reset', ask('/member/reset', {}), flush=True)
+        time.sleep(0.3)
+    p = Pilot(sys.argv[2])
+    print('start t=%.1f episode=%s phase=%s' % (p.t, p.s.get('episode'), p.s.get('phase')), flush=True)
+    if p.a['state'] == 'landed':
+        p.takeoff()
+    nxt = run_plan(p, plan)
+    while not p.ended:
+        if nxt == 'chase':
+            r = p.chase()
+            print('chase result', r, flush=True)
+            break
+        if nxt == 'land':
+            print('land', cmd('land'), flush=True)
+            while not p.ended and p.a['state'] != 'landed':
+                p.poll(); p.write(); time.sleep(0.1)
+            break
+        print('HUTIAN_WAKE: A1 holding at N%.1f E%.1f h%.1f t=%.1f, waiting for ctl/next.json' % (p.n, p.e, p.h, p.t), flush=True)
+        got = p.hold()
+        if got is None:
+            break
+        nxt = run_plan(p, got)
+    for _ in range(10):
+        p.poll(); p.write(); time.sleep(0.2)
+    a = p.a
+    print('final t=%.1f phase=%s state=%s arrived=%s N%.1f E%.1f h%.1f dist=%.2f verdict=%s' % (
+        p.t, p.s.get('phase'), a['state'], a['arrived'], p.n, p.e, p.h, a['distance_to_goal'], p.s.get('verdict')), flush=True)
+
+
+if __name__ == '__main__':
+    main()

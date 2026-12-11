@@ -1,0 +1,146 @@
+import argparse
+import heapq
+import itertools
+import json
+import math
+from pathlib import Path
+import subprocess
+
+import numpy as np
+
+
+AIRCRAFT = 'A1'
+HEIGHT = 4.5
+CELL = 0.5
+LOG = Path('/tmp/a1-flight')
+LOG.mkdir(exist_ok=True)
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)]))
+
+
+def rotation(roll, pitch, yaw):
+    roll, pitch, yaw = np.deg2rad([roll, pitch, yaw])
+    cr, cp, cy = np.cos([roll, pitch, yaw])
+    sr, sp, sy = np.sin([roll, pitch, yaw])
+    return np.array([[cy*cp, cy*sp*sr-sy*cr, cy*sp*cr+sy*sr],
+                     [sy*cp, sy*sp*sr+cy*cr, sy*sp*cr-cy*sr],
+                     [-sp, cp*sr, cp*cr]])
+
+
+class SensorMap:
+    def __init__(self, start, goal):
+        self.origin = np.minimum(start, goal) - 35
+        shape = np.ceil((np.maximum(start, goal) + 35 - self.origin)/CELL).astype(int) + 1
+        self.seen = np.zeros(shape, bool)
+        self.hits = np.zeros(shape, bool)
+        if (LOG/'map.npz').exists():
+            with np.load(LOG/'map.npz') as saved:
+                self.seen[:], self.hits[:] = saved['seen'], saved['hits']
+
+    def grid(self, coords):
+        return np.rint((coords-self.origin)/CELL).astype(int)
+
+    def mark(self, layer, points):
+        index = self.grid(points).reshape(-1, 2)
+        valid = ((index >= 0) & (index < layer.shape)).all(axis=1)
+        layer[tuple(index[valid].T)] = True
+
+    def scan(self, state, step):
+        position = np.array([state['north'], state['east']])
+        body = rotation(state['roll_deg'], state['pitch_deg'], state['heading_deg'])
+        camera = position + (body @ [0.25, 0, 0.05])[:2]
+        for yaw in (-70, 70, 0):
+            stem = LOG/f'{step}-{yaw}'
+            role('camera', AIRCRAFT, '--yaw', yaw, '--pitch', 0, '--output', stem.with_suffix('.jpg'),
+                 '--depth', LOG/'depth.npy')
+            depth = np.load(LOG/'depth.npy')
+            transform = body @ rotation(0, 0, yaw)
+            cols = np.arange(0, depth.shape[1], 3)
+            right = (cols-320)/320
+            down = -(transform[2, 0] + right*transform[2, 1])/transform[2, 2]
+            rows = np.rint(180+320*down).astype(int)
+            valid = (rows >= 0) & (rows < depth.shape[0])
+            cols, right, down, rows = cols[valid], right[valid], down[valid], rows[valid]
+            ranges = depth[rows, cols]
+            valid = np.isfinite(ranges) & (ranges > 0.3) & (ranges < 49.9)
+            rays = (np.column_stack((np.ones_like(right), right, down)) @ transform.T)[valid, :2]
+            vectors = rays*ranges[valid, None]
+            self.mark(self.seen, camera + vectors[:, None, :]*np.linspace(0, 0.995, 250)[None, :, None])
+            self.mark(self.hits, camera + vectors)
+        np.savez(LOG/'map.npz', seen=self.seen, hits=self.hits)
+
+    def route(self, position, goal):
+        clearance = np.full(self.hits.shape, 12.0)
+        for north, east in itertools.product(range(-12, 13), repeat=2):
+            distance = math.hypot(north, east)*CELL
+            shifted = np.roll(self.hits, (north, east), axis=(0, 1))
+            clearance[shifted] = np.minimum(clearance[shifted], distance)
+        costs = 1 + 1.5*np.maximum(0, 4.0-clearance)**2 + 2.2*(~self.seen)
+        costs[clearance < 2.4] = np.inf
+        start, end = tuple(self.grid(position)), tuple(self.grid(goal))
+        parents, scores, queue = {}, {start: 0}, [(0, 0, start)]
+        moves = [(dn, de, math.hypot(dn, de)) for dn, de in itertools.product((-1, 0, 1), repeat=2) if dn or de]
+        while queue:
+            _, score, node = heapq.heappop(queue)
+            if node == end:
+                break
+            if scores[node] < score:
+                continue
+            for dn, de, length in moves:
+                nxt = (node[0]+dn, node[1]+de)
+                if not (0 <= nxt[0] < costs.shape[0] and 0 <= nxt[1] < costs.shape[1]):
+                    continue
+                total = score + length*costs[nxt]
+                if total < scores.get(nxt, math.inf):
+                    scores[nxt], parents[nxt] = total, node
+                    heapq.heappush(queue, (total+math.dist(nxt, end), total, nxt))
+        if end not in parents:
+            raise RuntimeError('No route to goal; holding position')
+        route, node = [], end
+        while node != start:
+            route.append(np.asarray(node)*CELL+self.origin)
+            node = parents[node]
+        waypoint = None
+        for point in reversed(route):
+            if np.linalg.norm(point-position) > 5.5:
+                break
+            cells = tuple(self.grid(np.linspace(position, point, 35)).T)
+            if not np.all(self.seen[cells]) or np.min(clearance[cells]) < 2.8:
+                break
+            waypoint = point
+        if waypoint is None:
+            raise RuntimeError('No observed segment with safe clearance')
+        return waypoint
+
+
+def fly(count):
+    info = role('flight')['your_aircraft'][AIRCRAFT]
+    terrain = SensorMap(np.array(info['start']), np.array(info['goal']))
+    for _ in range(count):
+        record = role('aircraft')
+        state = record['aircraft'][0]
+        if record['phase'] != 'flying' or state['arrived']:
+            print(record, flush=True)
+            return
+        position = np.array([state['north'], state['east']])
+        speed = math.hypot(state['velocity_north'], state['velocity_east'])
+        lidar = min((ray['distance'] for ray in state['obstacles']), default=math.inf)
+        print(record['sim_time'], position, 'height', state['height'], 'speed', round(speed, 2), 'lidar', lidar, flush=True)
+        if not (2.5 < state['height'] < 7 and lidar > 2.0 and speed < 4.5):
+            raise RuntimeError('Outside cruise envelope')
+        if state['distance_to_goal'] <= 0.8 and speed < 0.65:
+            print('Ready for landing', flush=True)
+            return
+        terrain.scan(state, record['step'])
+        waypoint = terrain.route(position, np.array(state['goal']))
+        print('waypoint', waypoint, flush=True)
+        print(role('fly', AIRCRAFT, 'goto', '--north', waypoint[0], '--east', waypoint[1], '--height', HEIGHT,
+                   '--speed', 2.8, '--step-seconds', 4), flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--legs', type=int, default=1)
+    fly(parser.parse_args().legs)

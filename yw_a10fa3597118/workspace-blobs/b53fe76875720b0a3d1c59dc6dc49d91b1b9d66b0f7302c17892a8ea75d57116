@@ -1,0 +1,30 @@
+# Fly A1 along waypoint legs in lockstep, logging state each step; stop if off course.
+import json, subprocess, sys, math, time
+LOG = open(sys.argv[1] if len(sys.argv) > 1 else '/tmp/flylog.jsonl', 'a')
+
+def sh(*a):
+    return subprocess.run(['ht-role', *a], capture_output=True, text=True).stdout
+
+def state():
+    a = json.loads(sh('aircraft'))
+    s = a['aircraft'][0]; s['t'] = a['sim_time']; s['phase'] = a['phase']
+    LOG.write(json.dumps({k: s[k] for k in ('t','north','east','height','velocity_north','velocity_east','velocity_up','goal','roll_deg','pitch_deg','heading_deg','phase','state')}) + '\n'); LOG.flush()
+    return s
+
+def leg(n, e, h, speed, dt=1.0, tol=1.0, maxdev=3.5):
+    s = state(); n0, e0 = s['north'], s['east']
+    sh('fly', 'A1', 'goto', '--north', str(n), '--east', str(e), '--height', str(h), '--speed', str(speed))
+    while True:
+        sh('step', '--seconds', str(dt))
+        s = state()
+        if s['phase'] != 'flying': print('PHASE', s['phase'], s); sys.exit(1)
+        L = math.hypot(n - n0, e - e0) or 1
+        dev = abs((s['north'] - n0) * (e - e0) - (s['east'] - e0) * (n - n0)) / L
+        print('t=%.1f N=%.1f E=%.1f H=%.1f v=(%.1f,%.1f,%.1f) dev=%.1f goal=%s' % (s['t'], s['north'], s['east'], s['height'], s['velocity_north'], s['velocity_east'], s['velocity_up'], dev, s['goal']), flush=True)
+        if dev > maxdev or abs(s['height'] - h) > 3 and math.hypot(s['north']-n0, s['east']-e0) > 3:
+            sh('fly', 'A1', 'hover'); print('OFF COURSE, hovering'); sys.exit(2)
+        if math.hypot(s['north'] - n, s['east'] - e) < tol and abs(s['height'] - h) < 0.8: return s
+
+if __name__ == '__main__':
+    legs = json.loads(sys.argv[2])
+    for L in legs: leg(*L)

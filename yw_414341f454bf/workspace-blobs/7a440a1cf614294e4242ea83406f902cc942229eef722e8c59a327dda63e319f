@@ -1,0 +1,57 @@
+#!/usr/bin/env python3
+"""Step the lockstep clock and log the tracks of tower-south's station.
+
+Returns when the picture changes (a track appears or is lost, a layer
+band is broken, an opposing pair closes), after --steps steps, or at the
+verdict. Every sample is appended to log/tracks.jsonl.
+"""
+import argparse, json, subprocess, sys, time
+
+NORTH_MAX, SOUTH_MIN = 10.5, 11.5
+PAIRS = [("A1", "A2"), ("H1", "H2")]
+
+
+def call(*args, timeout=150):
+    out = subprocess.run(["ht-role", *args], capture_output=True, text=True, timeout=timeout)
+    try:
+        return json.loads(out.stdout)
+    except Exception:
+        return {"raw": out.stdout[-400:], "err": out.stderr[-400:]}
+
+
+def flat(tracks):
+    seen = {}
+    for st in tracks.get("stations", {}).values():
+        for t in st:
+            seen[t.get("id") or t.get("name") or t.get("aircraft")] = t
+    return seen
+
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--steps", type=int, default=10)
+ap.add_argument("--seconds", type=float, default=2.0)
+ap.add_argument("--log", default="/hutian/repo/log/tracks.jsonl")
+ap.add_argument("--prev", default="")
+a = ap.parse_args()
+
+prev = set(a.prev.split(",")) - {""}
+for i in range(a.steps):
+    s = call("step", "--seconds", str(a.seconds))
+    t = call("tracks")
+    seen = flat(t)
+    with open(a.log, "a") as f:
+        f.write(json.dumps({"wall": time.time(), "step": s, "tracks": t}) + "\n")
+    notes = []
+    if set(seen) != prev:
+        notes.append(f"tracks changed: {sorted(prev)} -> {sorted(seen)}")
+    if s.get("events"):
+        notes.append(f"events: {s['events']}")
+    if s.get("waiting_for"):
+        notes.append(f"waiting_for: {s['waiting_for']}")
+    if t.get("verdict") or s.get("phase") not in ("flying", None) or "raw" in s:
+        notes.append("phase/verdict")
+    print(json.dumps({"sim": t.get("sim_time"), "step": s, "tracks": seen}))
+    if notes:
+        print("NOTE", notes)
+        break
+    prev = set(seen)

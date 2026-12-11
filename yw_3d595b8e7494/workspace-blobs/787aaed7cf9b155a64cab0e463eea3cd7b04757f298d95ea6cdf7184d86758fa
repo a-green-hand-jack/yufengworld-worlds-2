@@ -1,0 +1,204 @@
+"""Pilot-a onboard-style navigator for aircraft A1.
+
+Loop (lockstep clock): read the aircraft state, capture a depth frame, fold it
+into a 2D occupancy map, plan an optimistic A* path to the goal through unknown
+space, and command the next short `goto` leg with a one-second step.
+"""
+import heapq
+import json
+import math
+import os
+import subprocess
+import sys
+import tempfile
+
+import numpy as np
+
+AIRCRAFT = "A1"
+GOAL = (336.0, 0.0)
+CRUISE_H = 12.0          # metres above local ground; walls seen so far top out near 9 m
+SPEED = 3.0              # m/s
+STEP_S = 1.0             # simulation seconds per control cycle
+LOOKAHEAD = 5            # path cells ahead used as the next leg target
+CAM_PITCH = -15.0
+FX = FY = 160.0
+CX, CY = 160.0, 90.0
+MOUNT = (0.25, 0.0, -0.05)   # forward, right, down (body)
+
+# grid: 1 m cells, rows = north, cols = east
+N_MIN, N_MAX = -60, 60
+E_MIN, E_MAX = -10, 350
+NR = N_MAX - N_MIN
+NC = E_MAX - E_MIN
+
+LOG = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data", "log.jsonl")
+
+
+def ht(*args):
+    out = subprocess.run(["ht-role", *args], capture_output=True, text=True, check=True)
+    return out.stdout
+
+
+def state():
+    d = json.loads(ht("aircraft", AIRCRAFT))
+    return d, d["aircraft"][0]
+
+
+def capture_depth(pitch, yaw, path):
+    ht("camera", AIRCRAFT, "--pitch", str(pitch), "--yaw", str(yaw), "--depth", path)
+    return np.load(path)
+
+
+class Map:
+    def __init__(self):
+        self.top = np.full((NR, NC), -1.0)     # highest obstacle top seen in cell
+        self.free = np.zeros((NR, NC), bool)   # seen free (ground or ray)
+
+    def cell(self, n, e):
+        return int(math.floor(n)) - N_MIN, int(math.floor(e)) - E_MIN
+
+    def inside(self, r, c):
+        return 0 <= r < NR and 0 <= c < NC
+
+    def update(self, depth, a):
+        """Fold one depth frame into the map; `a` is the aircraft state dict."""
+        v, u = np.mgrid[0:180:4, 0:320:4]
+        z = depth[v, u].astype(float)
+        ok = (z > 0.3) & (z < 29.0)
+        z, u, v = z[ok], u[ok], v[ok]
+        if z.size == 0:
+            return
+        th = math.radians(-CAM_PITCH)              # camera pitched down by th
+        yc = math.radians(self.yaw_cam)
+        # axis, image-right and image-down vectors in body (forward, right, down)
+        axis = np.array([math.cos(th), 0.0, math.sin(th)])
+        right = np.array([0.0, 1.0, 0.0])
+        down = np.array([-math.sin(th), 0.0, math.cos(th)])
+
+        def yaw(vec):
+            f, r, d = vec
+            return np.array([f * math.cos(yc) - r * math.sin(yc),
+                             f * math.sin(yc) + r * math.cos(yc), d])
+
+        axis, right, down = yaw(axis), yaw(right), yaw(down)
+        X = (u - CX) / FX * z
+        Y = (v - CY) / FY * z
+        body = (np.array(MOUNT)[:, None]
+                + axis[:, None] * z[None, :]
+                + right[:, None] * X[None, :]
+                + down[:, None] * Y[None, :])     # 3 x K, body frame
+        f, r, d = body
+        psi = math.radians(a["heading_deg"])
+        north = a["north"] + f * math.cos(psi) - r * math.sin(psi)
+        east = a["east"] + f * math.sin(psi) + r * math.cos(psi)
+        up = a["agl_m"] - d                        # height above local ground
+        origin = np.array([a["north"], a["east"], a["agl_m"]])
+        pts = np.stack([north, east, up])
+
+        hit = (up > 0.6) & (up < 25.0)
+        for k in np.nonzero(hit)[0]:
+            r_i, c_i = self.cell(north[k], east[k])
+            if self.inside(r_i, c_i):
+                self.top[r_i, c_i] = max(self.top[r_i, c_i], up[k])
+        # carve free space along each ray, short of the endpoint
+        for s in (0.2, 0.4, 0.6, 0.8):
+            p = origin[:2, None] + s * (pts[:2] - origin[:2, None])
+            for k in range(p.shape[1]):
+                if up[k] <= 0.6 or s < 0.8:
+                    r_i, c_i = self.cell(p[0, k], p[1, k])
+                    if self.inside(r_i, c_i) and self.top[r_i, c_i] < 0:
+                        self.free[r_i, c_i] = True
+
+    yaw_cam = 0.0
+
+    def blocked(self, h):
+        b = self.top > h - 1.0
+        # inflate by one cell for drone size and sensor noise
+        g = b.copy()
+        g[1:, :] |= b[:-1, :]
+        g[:-1, :] |= b[1:, :]
+        g[:, 1:] |= b[:, :-1]
+        g[:, :-1] |= b[:, 1:]
+        return g
+
+
+def plan(m, start, goal, h):
+    """Optimistic A*: known free cells cost 1, unknown 1.6, blocked impassable."""
+    blk = m.blocked(h)
+    known = (m.top >= 0) | m.free
+    cost = np.where(known, 1.0, 1.6)
+    s, g = start, goal
+    came = {}
+    gs = {s: 0.0}
+    pq = [(0.0, s)]
+    moves = [(-1, 0), (1, 0), (0, -1), (0, 1), (-1, -1), (-1, 1), (1, -1), (1, 1)]
+    while pq:
+        _, cur = heapq.heappop(pq)
+        if cur == g:
+            break
+        cr, cc = cur
+        for dr, dc in moves:
+            nr, nc = cr + dr, cc + dc
+            if not m.inside(nr, nc) or blk[nr, nc]:
+                continue
+            step = math.hypot(dr, dc) * cost[nr, nc]
+            ng = gs[cur] + step
+            if ng < gs.get((nr, nc), 1e18):
+                gs[(nr, nc)] = ng
+                came[(nr, nc)] = cur
+                hx = math.hypot(nr - g[0], nc - g[1])
+                heapq.heappush(pq, (ng + hx, (nr, nc)))
+    if g not in came and g != s:
+        return None
+    path = [g]
+    while path[-1] != s:
+        path.append(came[path[-1]])
+    return path[::-1]
+
+
+def cell_to_world(rc):
+    return rc[0] + N_MIN + 0.5, rc[1] + E_MIN + 0.5
+
+
+def main():
+    max_cycles = int(sys.argv[1]) if len(sys.argv) > 1 else 300
+    m = Map()
+    os.makedirs(os.path.dirname(LOG), exist_ok=True)
+    tmp = tempfile.mkdtemp(prefix="depth-", dir=os.path.dirname(LOG))
+    dpath = os.path.join(tmp, "d.npy")
+    with open(LOG, "a") as log:
+        for cyc in range(max_cycles):
+            info, a = state()
+            if a["arrived"] or a["state"] == "landed" and a["distance_to_goal"] < 3.0:
+                print(json.dumps({"done": True, "sim_time": info["sim_time"]}))
+                break
+            # look roughly along the direction of travel
+            goal_bearing = math.degrees(math.atan2(GOAL[1] - a["east"], GOAL[0] - a["north"]))
+            yaw_rel = max(-90, min(90, ((goal_bearing - a["heading_deg"] + 180) % 360) - 180))
+            depth = capture_depth(CAM_PITCH, round(yaw_rel), dpath)
+            m.yaw_cam = round(yaw_rel)
+            m.update(depth, a)
+
+            start = m.cell(a["north"], a["east"])
+            goal = m.cell(*GOAL)
+            path = plan(m, start, goal, CRUISE_H)
+            if path is None:
+                tgt = (GOAL[0], GOAL[1])
+                note = "no path"
+            else:
+                idx = min(LOOKAHEAD, len(path) - 1)
+                tgt = cell_to_world(path[idx])
+                note = "path %d" % len(path)
+            ht("fly", AIRCRAFT, "goto", "--north", "%.2f" % tgt[0], "--east", "%.2f" % tgt[1],
+               "--height", str(CRUISE_H), "--speed", str(SPEED), "--step-seconds", str(STEP_S))
+            rec = {"sim": info["sim_time"], "n": a["north"], "e": a["east"], "h": a["height"],
+                   "hd": a["heading_deg"], "tgt": tgt, "note": note, "state": a["state"]}
+            log.write(json.dumps(rec) + "\n")
+            log.flush()
+            print(json.dumps(rec), flush=True)
+    os.remove(dpath)
+    os.rmdir(tmp)
+
+
+if __name__ == "__main__":
+    main()

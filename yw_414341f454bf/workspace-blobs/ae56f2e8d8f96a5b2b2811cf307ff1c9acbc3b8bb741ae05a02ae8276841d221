@@ -1,0 +1,25 @@
+import json,subprocess,os
+def status(verbose=False):
+    d=json.loads(subprocess.run(['ht-role','aircraft'],capture_output=True,text=True).stdout)
+    print('t',d['sim_time'],'step',d['step'],d['phase'],d['verdict'])
+    for a in d['aircraft']:
+        c=a['command'] or {}
+        print(a['aircraft'],a['state'],'N%.2f E%.2f h%.2f agl%.1f'%(a['north'],a['east'],a['height'],a['agl_m']),'v(%.1f,%.1f,%.1f)'%(a['velocity_north'],a['velocity_east'],a['velocity_up']),'hdg',a['heading_deg'],'bat',a['battery_percent'],'up',a['clearance_up_m'],'dn',a['clearance_down_m'],'dgoal',a['distance_to_goal'],'cmd',c.get('action'),c.get('status'))
+        print('  obs',' '.join('%d:%.1f/%.1f'%(o['bearing_deg'],o['distance'],o['rises_to']) for o in a['obstacles']))
+        if a['contacts']: print('  CONTACTS',json.dumps(a['contacts']))
+    return d
+SEEN='/tmp/seen.json'
+def load_seen():
+    return json.load(open(SEEN)) if os.path.exists(SEEN) else []
+def radio(seen):
+    new=[]
+    for repo in ('tower-north','tower-south'):
+        r=subprocess.run(['forge','api',f'repos/world/{repo}/issues/comments?since=2026-12-10T10:55:00Z'],capture_output=True,text=True)
+        try: cs=json.loads(r.stdout)
+        except Exception: continue
+        for c in cs:
+            if c['id'] in seen or c['user']['login']=='pilot-a': continue
+            seen.append(c['id']); new.append(c)
+            print(f"RADIO {repo} {c['issue_url'].split('/')[-1]} <{c['user']['login']}> {c['created_at']}\n{c['body']}\n")
+    json.dump(seen,open(SEEN,'w'))
+    return new

@@ -1,0 +1,27 @@
+"""Step the lockstep clock, log A1's state each step, stop on wake events
+other than none, or when the truth-map clearance falls under a floor."""
+import json, subprocess, sys, math
+flight = json.load(open('/tmp/flight.json'))
+obs = flight['obstacles']
+def clearance(n, e, h):
+    best = 1e9
+    for o in obs:
+        dn = max(o['north'][0] - n, 0, n - o['north'][1]); de = max(o['east'][0] - e, 0, e - o['east'][1])
+        dh = max(o['bottom'] - h, 0, h - o['top'])
+        best = min(best, math.sqrt(dn*dn + de*de + dh*dh))
+    return best
+def sh(*a): return json.loads(subprocess.run(['ht-role', *a], capture_output=True, text=True).stdout)
+secs, dt, floor = float(sys.argv[1]), float(sys.argv[2]), float(sys.argv[3])
+t = 0
+with open('flight-log/track.jsonl', 'a') as f:
+    while t < secs:
+        r = sh('step', '--seconds', str(dt)); t += dt
+        a = sh('aircraft'); x = a['aircraft'][0]
+        c = clearance(x['north'], x['east'], x['height'])
+        sp = math.hypot(x['velocity_north'], x['velocity_east'])
+        rec = dict(t=a['sim_time'], n=x['north'], e=x['east'], h=x['height'], v=round(sp, 2), vu=x['velocity_up'],
+                   hdg=x['heading_deg'], clr=round(c, 2), state=x['state'], cmd=x['command'], goal_d=x['distance_to_goal'],
+                   lidar_min=min([o['distance'] for o in x['obstacles']] or [None]), events=r.get('events'), verdict=a.get('verdict'))
+        f.write(json.dumps(rec) + '\n')
+        print(rec['t'], rec['n'], rec['e'], rec['h'], rec['v'], 'clr', rec['clr'], rec['state'], (x['command'] or {}).get('status'), r.get('events') or '')
+        if r.get('events') or a.get('verdict') or c < floor: break

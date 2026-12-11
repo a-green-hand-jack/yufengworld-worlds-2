@@ -1,0 +1,36 @@
+{"events": [], "phase": "flying", "sim_time": 4.0}
+{"phase": "flying", "sim_time": 4.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 6.0}
+{"phase": "flying", "sim_time": 6.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 8.0}
+{"phase": "flying", "sim_time": 8.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 10.0}
+{"phase": "flying", "sim_time": 10.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 12.0}
+{"phase": "flying", "sim_time": 12.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 14.0}
+{"phase": "flying", "sim_time": 14.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 16.0}
+{"phase": "flying", "sim_time": 16.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 18.0}
+{"phase": "flying", "sim_time": 18.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 20.0}
+{"phase": "flying", "sim_time": 20.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 22.0}
+{"phase": "flying", "sim_time": 22.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 24.0}
+{"phase": "flying", "sim_time": 24.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 26.0}
+{"phase": "flying", "sim_time": 26.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 28.0}
+{"phase": "flying", "sim_time": 28.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 30.0}
+{"phase": "flying", "sim_time": 30.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 32.0}
+{"phase": "flying", "sim_time": 32.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 34.0}
+{"phase": "flying", "sim_time": 34.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [], "phase": "flying", "sim_time": 36.0}
+{"phase": "flying", "sim_time": 36.0, "stations": {"tower-north": [], "tower-south": []}, "verdict": null}
+{"events": [{"kind": "ended", "sim_time": 37.82, "text": "the flight ended: arrived", "wake": true}], "phase": "ended", "sim_time": 37.82}
+{"phase": "ended", "sim_time": 37.8, "stations": {"tower-north": [], "tower-south": []}, "verdict": {"aircraft": {}, "outcome": "arrived", "sim_time": 37.8}}

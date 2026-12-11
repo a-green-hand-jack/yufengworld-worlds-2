@@ -1,0 +1,27 @@
+"""Whole route for A1 along street centrelines, at gate-centre height."""
+from drive import leg, dwell, sh, state
+H, V = 4.8, 7.0
+leg(0, 28, H, V, label="corner S")
+leg(60, 28, H, V, label="S1")
+leg(120, 28, H, V, label="G1 -> corner")
+leg(120, 84, H, V, label="S2")
+dwell(3.0)
+leg(180, 84, H, V, label="corner E")
+leg(180, -84, H, V, label="S3")
+leg(240, -84, H, V, label="S4")
+dwell(3.0)
+leg(240, 28, H, V, label="S5")
+leg(300, 28, H, V, label="G2 -> corner")
+leg(300, 84, H, V, label="S6")
+leg(345, 84, H, V, label="corner NE")
+leg(345, -28, H, V, tol=0.6, vtol=0.5, label="pad")
+print("land", sh("fly", "A1", "land"))
+for _ in range(40):
+    r = sh("step", "--seconds", "0.5")
+    for ev in r.get("events", []):
+        print("  EVENT", ev)
+    s = state()
+    print(f"  land t={s['t']:.1f} N={s['north']:.1f} E={s['east']:.1f} H={s['height']:.2f} st={s['state']} arrived={s['arrived']} verdict={s['verdict']} phase={s['phase']}")
+    if s["verdict"] or s["phase"] != "flying" or s["arrived"]:
+        break
+print(sh("aircraft"))

@@ -1,0 +1,77 @@
+{"event": "scan", "gate": [10.12, 5.64, 9.81], "time": 1.36, "aircraft": [0.11, -0.22], "support": 258}
+{"event": "approach", "time": 1.36, "pos": [0.11, -0.22], "height": 2.29, "velocity": [0.04, 0.02, 0.61], "nearest": null, "radar": 0, "cmd": [2.29, 2.44]}
+{"event": "approach", "time": 2.02, "pos": [1.13, 0.23], "height": 2.71, "velocity": [2.0, 1.88, 1.17], "nearest": null, "radar": 0, "cmd": [2.22, 2.56]}
+{"event": "approach", "time": 2.68, "pos": [2.03, 1.63], "height": 2.96, "velocity": [1.97, 2.19, 0.84], "nearest": null, "radar": 0, "cmd": [2.27, 2.55]}
+{"event": "approach", "time": 3.34, "pos": [3.62, 3.06], "height": 3.59, "velocity": [2.24, 2.42, -0.1], "nearest": null, "radar": 0, "cmd": [2.21, 2.61]}
+{"event": "approach", "time": 4.0, "pos": [5.0, 4.88], "height": 3.34, "velocity": [2.2, 2.62, 0.21], "nearest": null, "radar": 0, "cmd": [2.0, 2.23]}
+{"event": "approach", "time": 4.66, "pos": [6.39, 6.42], "height": 3.36, "velocity": [1.92, 2.1, 0.13], "nearest": 4.0, "radar": 0, "cmd": [0.83, 0.97]}
+{"event": "approach", "time": 5.32, "pos": [7.39, 7.38], "height": 3.74, "velocity": [0.98, 0.69, 0.28], "nearest": 3.5, "radar": 0, "cmd": [0.18, 0.52]}
+{"event": "exit", "time": 5.98, "pos": [7.58, 7.88], "height": 3.76, "velocity": [0.15, 0.34, -0.38], "nearest": 3.1, "radar": 0, "cmd": [2.02, 0.1]}
+{"event": "exit", "time": 6.64, "pos": [8.31, 7.64], "height": 3.76, "velocity": [2.17, 0.18, -0.19], "nearest": 2.8, "radar": 0, "cmd": [2.01, 0.07]}
+{"event": "exit", "time": 7.3, "pos": [9.72, 7.92], "height": 3.5, "velocity": [2.05, -0.04, -0.13], "nearest": 2.6, "radar": 0, "cmd": [2.01, 0.01]}
+{"event": "exit", "time": 7.96, "pos": [10.9, 8.2], "height": 3.54, "velocity": [1.8, -0.3, -0.04], "nearest": 2.5, "radar": 0, "cmd": [1.23, -0.05]}
+{"event": "crossed", "number": 1, "time": 8.620000000000001, "pos": [11.95, 7.74]}
+{"event": "scan", "gate": [16.33, -7.61, 10.14], "time": 8.620000000000001, "aircraft": [11.95, 7.74], "support": 24}
+{"event": "approach", "time": 8.62, "pos": [11.95, 7.74], "height": 3.55, "velocity": [1.24, -0.11, -0.05], "nearest": 2.4, "radar": 0, "cmd": [0.8, -3.25]}
+{"event": "approach", "time": 9.28, "pos": [12.38, 6.94], "height": 3.69, "velocity": [0.74, -2.8, 0.2], "nearest": 1.7, "radar": 0, "cmd": [1.65, -0.81]}
+{"event": "approach", "time": 9.94, "pos": [13.75, 5.59], "height": 3.64, "velocity": [1.83, -0.69, 0.13], "nearest": 1.3, "radar": 0, "cmd": [1.2, -2.7]}
+{"event": "approach", "time": 10.6, "pos": [14.56, 4.79], "height": 3.39, "velocity": [1.18, -2.83, -0.08], "nearest": 2.3, "radar": 0, "cmd": [-1.06, -2.66]}
+{"event": "approach", "time": 11.26, "pos": [14.47, 2.66], "height": 3.69, "velocity": [-1.16, -2.82, 0.46], "nearest": 2.4, "radar": 0, "cmd": [-0.27, -0.96]}
+{"event": "approach", "time": 11.92, "pos": [14.19, 1.55], "height": 3.72, "velocity": [0.02, -0.84, -0.09], "nearest": 1.9, "radar": 0, "cmd": [-0.52, -0.53]}
+{"event": "exit", "time": 12.58, "pos": [14.02, 1.26], "height": 3.6, "velocity": [-0.49, -0.55, -0.12], "nearest": 1.7, "radar": 0, "cmd": [1.86, -0.15]}
+{"event": "exit", "time": 13.24, "pos": [14.2, 1.21], "height": 3.53, "velocity": [1.92, -0.08, 0.29], "nearest": 2.1, "radar": 0, "cmd": [1.87, -0.14]}
+{"event": "exit", "time": 13.9, "pos": [15.58, 0.46], "height": 3.88, "velocity": [1.6, -0.6, 0.13], "nearest": 3.3, "radar": 0, "cmd": [1.89, 0.57]}
+{"event": "exit", "time": 14.56, "pos": [16.8, 1.02], "height": 3.35, "velocity": [1.74, 0.28, -0.18], "nearest": null, "radar": 0, "cmd": [1.46, 0.16]}
+{"event": "exit", "time": 15.22, "pos": [17.68, 1.07], "height": 3.3, "velocity": [1.63, 0.15, 0.29], "nearest": null, "radar": 0, "cmd": [0.57, 0.07]}
+{"event": "crossed", "number": 2, "time": 15.88, "pos": [18.62, 0.88]}
+{"event": "correction", "time": 15.88, "reason": "reject provisional second crossing at N16.33: side-wall cluster, no transverse plane or narrow portal; one confirmed physical gate so far"}
+{"event": "scan", "gate": [22.31, -1.18, 3.78], "time": 15.88, "aircraft": [18.62, 0.88], "support": 132}
+{"event": "approach", "time": 15.88, "pos": [18.62, 0.88], "height": 3.65, "velocity": [0.71, 0.3, 0.19], "nearest": 3.7, "radar": 0, "cmd": [0.94, 0.34]}
+{"event": "approach", "time": 16.54, "pos": [19.05, 1.28], "height": 3.59, "velocity": [0.95, 0.4, 0.01], "nearest": 3.2, "radar": 0, "cmd": [0.41, 0.0]}
+{"event": "exit", "time": 17.2, "pos": [19.58, 1.29], "height": 3.61, "velocity": [0.49, -0.1, 0.08], "nearest": 2.8, "radar": 0, "cmd": [1.99, 0.09]}
+{"event": "exit", "time": 17.86, "pos": [20.18, 1.48], "height": 3.67, "velocity": [1.97, 0.11, -0.04], "nearest": 2.1, "radar": 0, "cmd": [2.0, -0.11]}
+{"event": "exit", "time": 18.52, "pos": [21.38, 1.59], "height": 3.73, "velocity": [2.31, -0.03, -0.11], "nearest": 0.7, "radar": 0, "cmd": [-0.57, -0.11]}
+{"event": "exit", "time": 19.18, "pos": [21.75, 1.64], "height": 3.79, "velocity": [-0.3, 0.02, 0.1], "nearest": 0.6, "radar": 0, "cmd": [0.87, 1.02]}
+{"event": "exit", "time": 19.84, "pos": [22.11, 1.57], "height": 3.26, "velocity": [-0.15, 0.22, 0.16], "nearest": 0.6, "radar": 0, "cmd": [1.1, 1.14]}
+{"event": "exit", "time": 20.5, "pos": [21.67, 1.86], "height": 3.71, "velocity": [-0.06, -0.07, 0.14], "nearest": 0.6, "radar": 0, "cmd": [1.19, 1.21]}
+{"event": "exit", "time": 21.16, "pos": [22.4, 2.13], "height": 3.22, "velocity": [0.21, -0.08, -0.39], "nearest": 0.6, "radar": 0, "cmd": [1.32, 1.28]}
+{"event": "exit", "time": 21.82, "pos": [21.77, 2.19], "height": 3.34, "velocity": [-0.45, 0.05, -0.02], "nearest": 0.6, "radar": 0, "cmd": [0.4, 0.75]}
+{"event": "exit", "time": 22.48, "pos": [21.93, 2.45], "height": 3.67, "velocity": [-0.16, 0.36, 0.37], "nearest": 0.6, "radar": 0, "cmd": [0.55, 0.84]}
+{"event": "exit", "time": 23.14, "pos": [21.97, 2.98], "height": 3.81, "velocity": [0.06, 0.19, -0.31], "nearest": 0.6, "radar": 0, "cmd": [0.55, 0.84]}
+{"event": "exit", "time": 23.8, "pos": [22.12, 2.74], "height": 3.49, "velocity": [-0.3, 0.09, -0.16], "nearest": 0.6, "radar": 0, "cmd": [0.49, 0.8]}
+{"event": "exit", "time": 24.46, "pos": [21.93, 3.16], "height": 3.62, "velocity": [-0.03, 0.4, -0.23], "nearest": 0.6, "radar": 0, "cmd": [0.49, 0.8]}
+{"event": "retreat", "time": 25.12, "pos": [21.99, 3.19], "height": 3.81, "velocity": [-0.05, 0.5, 0.06], "nearest": 0.6, "radar": 0, "cmd": [-3.28, 0.31]}
+{"event": "retreat", "time": 25.78, "pos": [21.36, 3.9], "height": 3.58, "velocity": [-2.4, 0.92, -0.09], "nearest": 0.6, "radar": 0, "cmd": [-3.09, -1.54]}
+{"event": "retreat", "time": 26.44, "pos": [19.62, 3.81], "height": 3.72, "velocity": [-2.42, -0.75, 0.05], "nearest": 2.4, "radar": 0, "cmd": [-2.38, -1.34]}
+{"event": "retreat", "time": 27.1, "pos": [18.44, 3.05], "height": 3.31, "velocity": [-1.32, -0.7, -0.06], "nearest": 4.0, "radar": 0, "cmd": [-1.73, -0.89]}
+{"event": "retreat", "time": 27.76, "pos": [17.27, 2.83], "height": 3.51, "velocity": [-1.11, -0.01, 0.62], "nearest": null, "radar": 0, "cmd": [-0.84, -0.93]}
+{"event": "scan", "gate": [22.11, -5.6, -2.24], "time": 28.44, "aircraft": [16.58, 2.5], "support": 299}
+{"event": "scan", "gate": [22.11, -5.6, -2.24], "time": 28.44, "aircraft": [16.58, 2.5], "support": 299}
+{"event": "approach", "time": 28.44, "pos": [16.58, 2.5], "height": 3.85, "velocity": [-0.49, -0.79, 0.08], "nearest": null, "radar": 0, "cmd": [1.47, -3.01]}
+{"event": "approach", "time": 29.1, "pos": [17.1, 1.22], "height": 3.65, "velocity": [2.01, -2.91, 0.11], "nearest": null, "radar": 0, "cmd": [1.21, -3.12]}
+{"event": "approach", "time": 29.76, "pos": [18.2, -0.43], "height": 3.62, "velocity": [1.54, -3.17, -0.29], "nearest": 4.1, "radar": 0, "cmd": [0.83, -2.4]}
+{"event": "approach", "time": 30.42, "pos": [18.85, -1.96], "height": 3.44, "velocity": [1.09, -2.02, 0.26], "nearest": 3.2, "radar": 0, "cmd": [0.32, -1.45]}
+{"event": "approach", "time": 31.08, "pos": [19.83, -3.36], "height": 3.4, "velocity": [0.63, -1.33, 0.16], "nearest": 2.9, "radar": 0, "cmd": [-0.25, -0.52]}
+{"event": "exit", "time": 31.74, "pos": [19.81, -3.98], "height": 3.6, "velocity": [-0.36, -0.71, 0.21], "nearest": 3.2, "radar": 0, "cmd": [1.93, 0.01]}
+{"event": "exit", "time": 32.4, "pos": [20.7, -3.9], "height": 3.88, "velocity": [2.23, 0.27, 0.14], "nearest": 2.9, "radar": 0, "cmd": [1.91, -0.21]}
+{"event": "exit", "time": 33.06, "pos": [21.87, -3.91], "height": 3.54, "velocity": [2.3, -0.09, -0.35], "nearest": 2.2, "radar": 0, "cmd": [1.89, -0.06]}
+{"event": "exit", "time": 33.72, "pos": [23.21, -4.0], "height": 3.81, "velocity": [2.15, 0.07, 0.0], "nearest": 2.1, "radar": 0, "cmd": [1.85, -0.05]}
+{"event": "exit", "time": 34.38, "pos": [24.39, -4.39], "height": 3.54, "velocity": [1.71, -0.14, -0.18], "nearest": 2.1, "radar": 0, "cmd": [0.94, 0.27]}
+{"event": "crossed", "number": 2, "time": 35.04, "pos": [25.6, -3.62]}
+{"event": "scan", "gate": [32.97, 2.23, 5.76], "time": 35.04, "aircraft": [25.6, -3.62], "support": 303}
+{"event": "approach", "time": 35.04, "pos": [25.6, -3.62], "height": 3.26, "velocity": [0.95, -0.07, 0.12], "nearest": 2.4, "radar": 0, "cmd": [1.66, 2.84]}
+{"event": "approach", "time": 35.7, "pos": [26.18, -2.86], "height": 3.53, "velocity": [1.85, 2.94, 0.47], "nearest": 2.3, "radar": 0, "cmd": [1.68, 2.82]}
+{"event": "approach", "time": 36.36, "pos": [27.32, -1.08], "height": 3.77, "velocity": [1.95, 2.96, 0.09], "nearest": 3.1, "radar": 0, "cmd": [1.63, 2.84]}
+{"event": "approach", "time": 37.02, "pos": [28.47, 0.58], "height": 3.43, "velocity": [1.58, 2.77, -0.5], "nearest": null, "radar": 0, "cmd": [1.43, 2.51]}
+{"event": "approach", "time": 37.68, "pos": [29.43, 2.43], "height": 3.9, "velocity": [1.3, 2.1, 0.41], "nearest": 3.4, "radar": 0, "cmd": [0.65, 1.22]}
+{"event": "approach", "time": 38.34, "pos": [29.82, 3.51], "height": 3.43, "velocity": [0.74, 1.28, -0.37], "nearest": 3.3, "radar": 0, "cmd": [0.32, 0.38]}
+{"event": "exit", "time": 39.0, "pos": [30.43, 3.91], "height": 3.72, "velocity": [0.48, 0.71, 0.21], "nearest": 3.4, "radar": 0, "cmd": [1.91, -0.03]}
+{"event": "exit", "time": 39.66, "pos": [31.28, 4.29], "height": 3.65, "velocity": [2.06, 0.25, -0.25], "nearest": 2.7, "radar": 0, "cmd": [1.91, -0.25]}
+{"event": "exit", "time": 40.32, "pos": [32.6, 4.52], "height": 3.57, "velocity": [1.87, -0.25, 0.45], "nearest": 2.2, "radar": 0, "cmd": [1.91, -0.27]}
+{"event": "exit", "time": 40.98, "pos": [33.86, 4.56], "height": 3.33, "velocity": [2.06, -0.41, 0.06], "nearest": 2.5, "radar": 0, "cmd": [2.17, -0.25]}
+{"event": "exit", "time": 41.64, "pos": [35.23, 4.23], "height": 3.55, "velocity": [2.34, 0.05, -0.01], "nearest": 2.5, "radar": 0, "cmd": [0.78, -0.32]}
+{"event": "crossed", "number": 3, "time": 42.300000000000004, "pos": [36.3, 4.04]}
+{"event": "scan", "gate": [45.31, -9.79, -6.34], "time": 42.300000000000004, "aircraft": [36.3, 4.04], "support": 294}
+{"event": "approach", "time": 42.3, "pos": [36.3, 4.04], "height": 3.91, "velocity": [0.86, -0.28, -0.12], "nearest": 2.9, "radar": 0, "cmd": [1.49, -2.99]}
+{"event": "approach", "time": 42.96, "pos": [36.8, 2.89], "height": 4.1, "velocity": [1.55, -2.91, -0.1], "nearest": 2.8, "radar": 0, "cmd": [1.52, -2.98]}
+{"event": "approach", "time": 43.62, "pos": [37.92, 1.13], "height": 3.79, "velocity": [1.67, -3.15, -0.75], "nearest": 3.3, "radar": 0, "cmd": [1.49, -2.98]}

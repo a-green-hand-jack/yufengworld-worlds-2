@@ -1,0 +1,6 @@
+import fl,sys
+n=int(sys.argv[1]); dt=float(sys.argv[2])
+for i in range(n):
+    r=fl.step(dt)
+    x=fl.state()
+    print(fl.brief(x), (x.get('command') or {}).get('status'), r.get('events'))

@@ -1,0 +1,171 @@
+"""Closed-loop street follower for A1: velocity commands at 5 Hz, lidar centering, depth look-ahead.
+
+Usage: ctl.py START_WP END_WP [VMAX]   (waypoint indices into WPS; flies START_WP..END_WP inclusive)
+Heading is held north; the gimbal is yawed to look along the travel direction.
+"""
+import json, math, sys, time
+import numpy as np
+import client as c
+
+# (north, east, mode): mode 'thru' keep speed, 'turn' slow and switch, 'stop' come to rest
+WPS = [
+    (0.0, 84.0, 'turn'),      # 0 east along N=0
+    (64.0, 84.0, 'thru'),     # 1 station 1
+    (128.0, 84.0, 'turn'),    # 2
+    (128.0, 28.0, 'thru'),    # 3
+    (128.0, -28.0, 'turn'),   # 4 station 2
+    (192.0, -28.0, 'thru'),   # 5
+    (256.0, -28.0, 'turn'),   # 6
+    (256.0, 28.0, 'thru'),    # 7
+    (256.0, 84.0, 'stop'),    # 8 station 3
+    (256.0, 28.0, 'thru'),    # 9
+    (256.0, -28.0, 'thru'),   # 10
+    (256.0, -84.0, 'stop'),   # 11 station 4
+    (256.0, -28.0, 'thru'),   # 12
+    (256.0, 28.0, 'turn'),    # 13
+    (310.0, 28.0, 'stop'),    # 14 goal
+]
+H_TARGET = 5.0
+DT = 0.2
+A_DEC = 2.5
+V_TURN = 2.0
+STATE = '/hutian/repo/fly/state.json'
+LOG = open('/hutian/repo/fly/flight.log', 'a')
+
+
+def log(*a):
+    s = ' '.join(str(x) for x in a)
+    print(s, flush=True)
+    LOG.write(s + '\n'); LOG.flush()
+
+
+def sectors(a):
+    return {int(round(o['bearing_deg'])) % 360: o['distance'] for o in a['obstacles']}
+
+
+def tube_free(d, theta_deg, h):
+    """Nearest horizontal distance of depth points inside a 3.2 m wide, 3 m tall tube ahead."""
+    v, u = np.mgrid[0:d.shape[0], 0:d.shape[1]]
+    X = (u - 160.0) / 160.0 * d
+    Y = (v - 90.0) / 160.0 * d
+    t = math.radians(theta_deg)
+    hor = d * math.cos(t) + Y * math.sin(t)
+    up = d * math.sin(t) - Y * math.cos(t)
+    m = (d > 0) & (np.abs(X) < 1.6) & (up > -1.5) & (up < 1.5) & (h + up > 0.8)
+    n = int(m.sum())
+    if n < 30:
+        return 50.0, n
+    return float(np.percentile(hor[m], 3)), n
+
+
+def main():
+    i0, i1 = int(sys.argv[1]), int(sys.argv[2])
+    vmax = float(sys.argv[3]) if len(sys.argv) > 3 else 7.0
+    try:
+        st = json.load(open(STATE))
+    except Exception:
+        st = {'bias_n': 0.0, 'bias_e': 0.0}
+    bias = {'n': st['bias_n'], 'e': st['bias_e']}
+    a = c.ac()
+    free, blocked_since, last_depth_t, gyaw = 50.0, None, -9, None
+    i = i0
+    prev = (a['north'] - bias['n'], a['east'] - bias['e'])
+    if i > 0 and len(sys.argv) > 4:
+        prev = WPS[i - 1][:2]
+    reason = 'done'
+    k = 0
+    while True:
+        wn, we, mode = WPS[i]
+        n, e, h = a['north'] - bias['n'], a['east'] - bias['e'], a['height']
+        # leg axis from prev -> wp
+        dn, de = wn - prev[0], we - prev[1]
+        if abs(dn) >= abs(de):
+            axis, sgn = 'n', (1 if dn >= 0 else -1)
+            rem = sgn * (wn - n); lat_err = e - we
+            bear_f, bear_l, bear_r = (0, 270, 90) if sgn > 0 else (180, 90, 270)
+        else:
+            axis, sgn = 'e', (1 if de >= 0 else -1)
+            rem = sgn * (we - e); lat_err = n - wn
+            bear_f = 90 if sgn > 0 else 270
+        S = sectors(a)
+        # lidar centering across the street
+        lid = None
+        if axis == 'n':
+            dl, dr = S.get(270, 99), S.get(90, 99)      # west, east
+            if dl < 11 and dr < 11:
+                lid = (dl - dr) / 2.0                    # + = east of centre
+                bias['e'] += 0.15 * ((a['east'] - we - lid) - bias['e'])
+        else:
+            dl, dr = S.get(180, 99), S.get(0, 99)       # south, north
+            if dl < 11 and dr < 11:
+                lid = (dl - dr) / 2.0                    # + = north of centre
+                bias['n'] += 0.15 * ((a['north'] - wn - lid) - bias['n'])
+        lat = lid if lid is not None else lat_err
+        v_lat = max(-1.5, min(1.5, -0.9 * lat))
+        # camera look-ahead
+        want_yaw = {0: 0.0, 90: 90.0, 270: -90.0, 180: 0.0}[bear_f]
+        tilt = a['pitch_deg'] * math.cos(math.radians(want_yaw)) - a['roll_deg'] * math.sin(math.radians(want_yaw))
+        if a['sim_time'] - last_depth_t >= 0.79:
+            if gyaw != want_yaw:
+                c.gimbal(pitch=0.0, yaw=want_yaw); gyaw = want_yaw
+                free = min(free, 14.0)   # unknown until a fresh frame along the new direction
+                last_depth_t = a['sim_time']
+            else:
+                d, td = c.depth()
+                free, npts = tube_free(d, tilt, h)
+                last_depth_t = a['sim_time']
+        # speed along the leg
+        v_end = {'thru': vmax, 'turn': V_TURN, 'stop': 0.0}[mode]
+        v = min(vmax, math.sqrt(v_end ** 2 + 2 * A_DEC * max(rem - (1.0 if mode != 'stop' else 0.0), 0.0)))
+        if mode == 'stop':
+            v = min(v, max(0.0, 1.2 * rem))
+        v_free = math.sqrt(2 * A_DEC * max(free - 6.5, 0.0))
+        fwd_lidar = S.get(bear_f, 99)
+        if fwd_lidar < 6.0:
+            v_free = 0.0
+        if rem > free - 2.0:     # only matters when the obstacle is before the waypoint
+            v = min(v, v_free)
+        # safety
+        dmin = min(S.values()) if S else 99
+        if a['verdict'] is not None or a['phase'] != 'flying' or a['state'] != 'flying':
+            reason = 'ended'; break
+        if dmin < 2.8:
+            reason = f'too close {dmin}'; break
+        if v < 0.3 and rem > 4.0:
+            blocked_since = blocked_since if blocked_since is not None else a['sim_time']
+            if a['sim_time'] - blocked_since > 2.5:
+                reason = f'blocked free={free:.1f} lidar={fwd_lidar}'; break
+        else:
+            blocked_since = None
+        # waypoint switching
+        switch = {'thru': 0.5, 'turn': 2.5, 'stop': 1.2}[mode]
+        if rem < switch:
+            log(f"WP {i} reached t={a['sim_time']} n={a['north']} e={a['east']} h={h} bias={bias}")
+            if i == i1:
+                break
+            prev = (wn, we); i += 1
+            continue
+        up = max(-1.5, min(1.5, 1.5 * (H_TARGET - h)))
+        cu = a.get('clearance_up_m')
+        if cu is not None and cu < 1.8:
+            up = min(up, -0.5)
+        if axis == 'n':
+            vn, ve = sgn * v, v_lat
+        else:
+            vn, ve = v_lat, sgn * v
+        r = c.cmd('velocity', north=round(vn, 2), east=round(ve, 2), up=round(up, 2), seconds=1.0, step_seconds=DT)
+        if r.get('events'):
+            log('EVENTS', json.dumps(r['events'], ensure_ascii=False))
+        if k % 3 == 0:
+            log(f"t={a['sim_time']:.1f} wp{i} N={a['north']:.1f} E={a['east']:.1f} H={h:.2f} agl={a['agl_m']} cu={cu} rem={rem:.1f} "
+                f"lat={lat:.2f}{'L' if lid is not None else 'T'} v={v:.1f} free={free:.1f} fl={fwd_lidar} dmin={dmin} "
+                f"vN={a['velocity_north']:.1f} vE={a['velocity_east']:.1f} bat={a['battery_percent']}")
+        k += 1
+        a = c.ac()
+    c.cmd('hover')
+    json.dump({'bias_n': bias['n'], 'bias_e': bias['e']}, open(STATE, 'w'))
+    a = c.ac()
+    log(f"EXIT {reason} wp={i} t={a['sim_time']} N={a['north']} E={a['east']} H={a['height']} bias={bias} S={sectors(a)} verdict={a['verdict']}")
+
+
+main()

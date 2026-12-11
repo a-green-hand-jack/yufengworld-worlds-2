@@ -1,0 +1,25 @@
+import numpy as np, importlib.util, sys, io, contextlib
+spec = importlib.util.spec_from_file_location("los", "/hutian/repo/tools/los.py")
+los = importlib.util.module_from_spec(spec)
+with contextlib.redirect_stdout(io.StringIO()):
+    spec.loader.exec_module(los)
+def inside(n, e, h):
+    return any(o["north"][0] <= n <= o["north"][1] and o["east"][0] <= e <= o["east"][1] and o["bottom"] <= h <= o["top"] for o in los.obs)
+for h in (1.0, 6.0, 8.0, 14.0, 21.0):
+    for sn, st in los.stations.items():
+        p = np.array(st["position"], float)
+        pts = []
+        for n in np.arange(-30, 211, 2.0):
+            for e in np.arange(-116, 117, 2.0):
+                if inside(n, e, h): continue
+                q = np.array([n, e, h])
+                if np.linalg.norm(q - p) <= st["range_m"] and not los.blocked(p, q):
+                    pts.append((n, e))
+        pts = np.array(pts)
+        if len(pts):
+            print(h, sn, len(pts), "N", pts[:, 0].min(), pts[:, 0].max(), "E", pts[:, 1].min(), pts[:, 1].max())
+            # streets
+            for name, m in (("N180", abs(pts[:, 0] - 180) <= 7), ("N0", abs(pts[:, 0]) <= 7), ("N120", abs(pts[:, 0] - 120) <= 7), ("N60", abs(pts[:, 0] - 60) <= 7)):
+                if m.any(): print("   ", name, "E", pts[m][:, 1].min(), pts[m][:, 1].max())
+        else:
+            print(h, sn, 0)

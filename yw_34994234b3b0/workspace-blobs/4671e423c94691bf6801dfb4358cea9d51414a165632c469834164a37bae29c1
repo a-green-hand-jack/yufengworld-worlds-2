@@ -1,0 +1,1 @@
+{"north": -0.0, "east": 0.0, "height": 4.5, "velocity_north": 0.0, "velocity_east": -0.0, "velocity_up": 0.2, "state": "flying", "command": {"action": "goto", "east": 0.0, "height": 4.5, "north": 0.0, "since": 1.4, "speed": 2.0, "status": "done"}, "contacts": [], "arrived": false, "clearance_up_m": null, "t": 3.1, "verdict": null, "phase": "flying", "near": 16.6}

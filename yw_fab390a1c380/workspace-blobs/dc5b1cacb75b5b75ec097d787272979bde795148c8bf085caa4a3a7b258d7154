@@ -1,0 +1,7 @@
+# A1 flight record
+
+- Scene: s1-quad-baffle-storm-run, mode privileged (lockstep), wind [-1, 3, 0].
+- Verdict (environment): outcome `arrived`; A1 landed at its goal, distance 0.2 m, sim time 33.8 s (limit 64 s). No contacts reported.
+- Sequence: takeoff (done at 1.38 s), then `path` at 2.0 m/s and 4 m height through the four gaps at waypoints (9, 3.5), (18, -4.5), (27, 2.5), (36, -5.0), then (44, 0); then `land`.
+- What I saw myself: east position stayed between -4.6 and 2.7 m through the gaps; the gap walls were at east 1.9..7 (gate 1), -6.1..-1.2 (gate 2), 0.8..6 (gate 3), -7..-2 (gate 4). Contacts were empty at each check.
+- Caveat: the gap positions came from the obstacle coordinates in `ht-role flight` (privileged mode), not from onboard lidar/radar/camera perception. No closed-loop wind compensation was implemented; the path tracking alone kept the track.

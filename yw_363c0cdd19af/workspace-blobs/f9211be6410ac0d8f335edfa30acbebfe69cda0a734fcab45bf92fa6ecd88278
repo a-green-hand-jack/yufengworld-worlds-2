@@ -1,0 +1,15 @@
+import json, subprocess
+import numpy as np
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *args]))
+
+def observe():
+    frame = role('aircraft'); craft = frame['aircraft'][0]
+    role('camera','A1','--pitch','0','--depth','/tmp/current.npy')
+    data=np.load('/tmp/current.npy'); data[data==0]=np.nan
+    for row in [80,150,190,225]:
+        print(row,np.nanmedian(data[row:row+6].reshape(6,20,32),axis=(0,2)).round(1))
+    print(frame['sim_time'], {key:craft.get(key) for key in ['north','east','heading_deg','height','pitch_deg','velocity_north','velocity_east']},flush=True)
+    return craft
+if __name__=='__main__': observe()

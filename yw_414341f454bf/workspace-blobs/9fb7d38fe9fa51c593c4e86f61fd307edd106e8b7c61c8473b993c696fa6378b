@@ -1,0 +1,8 @@
+import sys,json,subprocess
+d=json.loads(subprocess.run(['ht-role','aircraft'],capture_output=True,text=True).stdout)
+print('t',d['sim_time'],'step',d['step'],d['phase'],d['verdict'])
+for a in d['aircraft']:
+    print(a['aircraft'],a['state'],'N%.2f E%.2f h%.2f agl%.1f'%(a['north'],a['east'],a['height'],a['agl_m']),'v(%.1f,%.1f,%.1f)'%(a['velocity_north'],a['velocity_east'],a['velocity_up']),'hdg',a['heading_deg'],'bat',a['battery_percent'],'up',a['clearance_up_m'],'dn',a['clearance_down_m'],'dgoal',a['distance_to_goal'],'cmd',json.dumps(a['command']))
+    print('  obs',' '.join('%d:%.1f/%.1f'%(o['bearing_deg'],o['distance'],o['rises_to']) for o in a['obstacles']))
+    if a['contacts']: print('  contacts',json.dumps(a['contacts']))
+    if '-v' in sys.argv: print({k:v for k,v in a.items() if k not in('obstacles',)})

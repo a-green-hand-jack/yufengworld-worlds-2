@@ -1,0 +1,22 @@
+import air, json, time, sys
+import numpy as np
+tag = sys.argv[1]; hds = [float(x) for x in sys.argv[2].split(',')]; pitch = float(sys.argv[3])
+air.gimbal(pitch=pitch, yaw=0)
+for hd in hds:
+    air.cmd('turn', heading_deg=hd, yaw_rate=120)
+    for _ in range(16):
+        s = air.status()
+        if abs((s['heading_deg'] - hd + 180) % 360 - 180) < 2.5: break
+        time.sleep(0.2)
+    time.sleep(1.0)
+    air.jpg(f'/hutian/repo/logs/{tag}_h{int(hd)}.jpg')
+    d, t = air.depth(); np.save(f'/hutian/repo/logs/{tag}_h{int(hd)}_d.npy', d)
+    s = air.status()
+    print(hd, s['sim_time'], s['north'], s['east'], s['height'], s['heading_deg'], s['camera_pitch_deg'])
+    # coarse depth table: rows 5 bands, cols 16 bands (median of valid)
+    for r in range(0, 180, 30):
+        row = []
+        for c in range(0, 320, 20):
+            b = d[r:r+30, c:c+20]; v = b[b > 0]
+            row.append('%4.0f' % np.median(v) if v.size > 30 else '   .')
+        print(' '.join(row))

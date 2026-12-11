@@ -1,0 +1,6 @@
+# pilot-a flight notes (episode 3 arrived, no crash)
+- Scene: pillars under a ceiling; G1 orange gate centre ~ (N28.9, E22.9, h5.3), ~5.5 m wide, 4 m tall; passed via goto at 3.5 m/s.
+- Episodes 1 (h=14 goto north) and 2 (reactive potential field, heading cmd) crashed; episode 3 used tools/dnav.py:
+  depth-camera free-space steering, goto hops of 3-10 m at 3.5 m/s, h=5.3 m; reached N334 at sim 208 s.
+- `land` drifts with wind (~25 m south from 5 m); instead goto the goal at 1 m then land.
+- G2 position was never seen/confirmed; no gate event was reported by the environment.

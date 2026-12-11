@@ -1,0 +1,14 @@
+import numpy as np
+D=np.load('/hutian/repo/logs/goal_ep1.npy'); T=D[:,0]; N=D[:,1]; E=D[:,2]
+best=None
+for w in np.linspace(0.15,0.2,501):
+    A=np.c_[np.ones_like(T),T,np.sin(w*T),np.cos(w*T),np.sin(2*w*T),np.cos(2*w*T)]
+    cn,rn=np.linalg.lstsq(A,N,rcond=None)[:2]; ce,re=np.linalg.lstsq(A,E,rcond=None)[:2]
+    r=rn[0]+re[0]
+    if best is None or r<best[0]: best=(r,w,cn,ce)
+r,w,cn,ce=best
+print('w',w,'period',2*np.pi/w,'rms',np.sqrt(r/len(T)/2))
+print('N',cn.round(4)); print('E',ce.round(4))
+A=np.c_[np.ones_like(T),T,np.sin(w*T),np.cos(w*T),np.sin(2*w*T),np.cos(2*w*T)]
+print('maxerr',abs(A@cn-N).max(),abs(A@ce-E).max())
+np.save('/hutian/repo/logs/goalmodel.npy',np.r_[w,cn,ce])

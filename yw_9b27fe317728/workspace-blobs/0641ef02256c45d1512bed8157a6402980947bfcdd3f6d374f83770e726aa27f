@@ -1,0 +1,30 @@
+"""In-process access to `ht-role` (same commands, no interpreter start per call)."""
+import contextlib, io, json, sys
+
+sys.path.append('/opt/hutian/venv/lib/python3.12/site-packages')
+from hutian.repo_graph import worker_cli  # noqa: E402
+
+
+def call(*args, raw=False):
+    buf = io.StringIO()
+    old = sys.argv
+    sys.argv = ['ht-role', *[str(a) for a in args]]
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                rc = worker_cli.main()
+            except SystemExit as e:
+                rc = e.code
+    finally:
+        sys.argv = old
+    out = buf.getvalue()
+    if rc not in (0, None):
+        raise RuntimeError('ht-role %s -> %r %s' % (' '.join(map(str, args)), rc, out[:500]))
+    return out if raw else json.loads(out)
+
+
+def state(name='A1'):
+    r = call('aircraft', name)
+    a = r['aircraft'][0]
+    a['sim_time'] = r['sim_time']; a['phase'] = r['phase']; a['verdict'] = r['verdict']
+    return a

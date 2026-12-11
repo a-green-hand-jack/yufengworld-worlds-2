@@ -1,0 +1,39 @@
+"""Small client for the airspace member routes (status, command, params)."""
+import json, os, urllib.request
+
+URL = os.environ.get("AIRSPACE_URL", "http://172.17.0.1:39231/r/airspace")
+TOK = os.environ.get("HT_RESOURCE_TOKEN", "")
+_op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def ask(path, body=None):
+    req = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={"Authorization": "Bearer " + TOK, "Content-Type": "application/json"})
+    with _op.open(req, timeout=20) as r:
+        return json.loads(r.read())
+
+
+def status():
+    return ask("/member/status")
+
+
+def a1():
+    d = status()
+    a = d["aircraft"][0]
+    a["sim_time"] = d["sim_time"]
+    a["phase"] = d["phase"]
+    a["verdict"] = d.get("verdict")
+    return a
+
+
+def cmd(action, **kw):
+    body = {"aircraft": "A1", "action": action}
+    body.update(kw)
+    return ask("/member/command", body)
+
+
+def line(a):
+    return ("t=%.1f %s N=%.1f E=%.1f H=%.1f agl=%s v=(%.1f,%.1f,%.1f) up=%s dn=%s hdg=%.0f bat=%.0f cmd=%s" % (
+        a["sim_time"], a["state"], a["north"], a["east"], a["height"], a["agl_m"], a["velocity_north"],
+        a["velocity_east"], a["velocity_up"], a["clearance_up_m"], a["clearance_down_m"], a["heading_deg"],
+        a["battery_percent"], (a.get("command") or {}).get("status")))

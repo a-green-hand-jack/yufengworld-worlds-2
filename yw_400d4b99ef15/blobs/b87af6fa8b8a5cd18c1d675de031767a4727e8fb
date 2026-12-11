@@ -1,0 +1,126 @@
+"""Minimal baseline JPEG decoder (no image package is installable here): returns RGB uint8 array."""
+import numpy as np
+
+_ZZ = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14,
+       21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53,
+       60, 61, 54, 47, 55, 62, 63]
+_C = np.array([[(np.sqrt(1 / 8) if u == 0 else np.sqrt(2 / 8)) * np.cos((2 * x + 1) * u * np.pi / 16)
+                for u in range(8)] for x in range(8)])
+
+
+def decode(data):
+    i = 2
+    qt, ht, comps = {}, {}, []
+    while True:
+        m = data[i + 1]
+        L = int.from_bytes(data[i + 2:i + 4], 'big')
+        seg = data[i + 4:i + 2 + L]
+        if m == 0xDB:
+            j = 0
+            while j < len(seg):
+                qt[seg[j] & 15] = np.array(list(seg[j + 1:j + 65]), dtype=float)
+                j += 65
+        elif m == 0xC0:
+            H, W = int.from_bytes(seg[1:3], 'big'), int.from_bytes(seg[3:5], 'big')
+            for k in range(seg[5]):
+                c = seg[6 + 3 * k:9 + 3 * k]
+                comps.append([c[0], c[1] >> 4, c[1] & 15, c[2]])
+        elif m == 0xC4:
+            j = 0
+            while j < len(seg):
+                tc = seg[j]
+                counts = seg[j + 1:j + 17]
+                j += 17
+                table, code = {}, 0
+                for ln in range(1, 17):
+                    for _ in range(counts[ln - 1]):
+                        table[(ln, code)] = seg[j]
+                        j += 1
+                        code += 1
+                    code <<= 1
+                ht[tc] = table
+        elif m == 0xDA:
+            sel = {seg[1 + 2 * k]: (seg[2 + 2 * k] >> 4, seg[2 + 2 * k] & 15) for k in range(seg[0])}
+            i += 2 + L
+            break
+        i += 2 + L
+    raw = data[i:].replace(b'\xff\x00', b'\xff')
+    bits = int.from_bytes(raw, 'big')
+    nbits = len(raw) * 8
+    pos = [0]
+
+    def get(n):
+        if n == 0:
+            return 0
+        v = (bits >> (nbits - pos[0] - n)) & ((1 << n) - 1)
+        pos[0] += n
+        return v
+
+    def huff(table):
+        code = 0
+        for ln in range(1, 17):
+            code = (code << 1) | get(1)
+            s = table.get((ln, code))
+            if s is not None:
+                return s
+        raise ValueError('bad code')
+
+    def ext(v, n):
+        return v if n == 0 or v >= (1 << (n - 1)) else v - (1 << n) + 1
+
+    hmax = max(c[1] for c in comps)
+    vmax = max(c[2] for c in comps)
+    mw, mh = (W + 8 * hmax - 1) // (8 * hmax), (H + 8 * vmax - 1) // (8 * vmax)
+    planes = [np.zeros((mh * c[2] * 8, mw * c[1] * 8)) for c in comps]
+    pred = [0] * len(comps)
+    for my in range(mh):
+        for mx in range(mw):
+            for ci, c in enumerate(comps):
+                dc, ac = ht[sel[c[0]][0]], ht[0x10 | sel[c[0]][1]]
+                q = qt[c[3]]
+                for by in range(c[2]):
+                    for bx in range(c[1]):
+                        blk = np.zeros(64)
+                        n = huff(dc)
+                        pred[ci] += ext(get(n), n)
+                        blk[0] = pred[ci] * q[0]
+                        k = 1
+                        while k < 64:
+                            s = huff(ac)
+                            r, n = s >> 4, s & 15
+                            if n == 0:
+                                if r == 15:
+                                    k += 16
+                                    continue
+                                break
+                            k += r
+                            blk[_ZZ[k]] = ext(get(n), n) * q[k]
+                            k += 1
+                        y0, x0 = (my * c[2] + by) * 8, (mx * c[1] + bx) * 8
+                        planes[ci][y0:y0 + 8, x0:x0 + 8] = _C @ blk.reshape(8, 8) @ _C.T
+    full = []
+    for ci, c in enumerate(comps):
+        p = planes[ci]
+        p = np.repeat(np.repeat(p, vmax // c[2], axis=0), hmax // c[1], axis=1)[:H, :W]
+        full.append(p)
+    y, cb, cr = full[0] + 128, full[1], full[2]
+    rgb = np.stack([y + 1.402 * cr, y - 0.344136 * cb - 0.714136 * cr, y + 1.772 * cb], axis=-1)
+    return np.clip(rgb, 0, 255).astype(np.uint8)
+
+
+def orange_mask(rgb):
+    r, g, b = [rgb[..., k].astype(int) for k in range(3)]
+    return (r > 150) & (r - g > 50) & (g - b > 10) & (b < 110)
+
+
+if __name__ == '__main__':
+    import sys, time
+    t = time.time()
+    rgb = decode(open(sys.argv[1], 'rb').read())
+    print(rgb.shape, time.time() - t)
+    m = orange_mask(rgb)
+    ys, xs = np.nonzero(m)
+    print(m.sum(), xs.min() if len(xs) else None, xs.max() if len(xs) else None, ys.min() if len(ys) else None, ys.max() if len(ys) else None)
+    for row in range(0, 90, 2):
+        print(''.join('#' if m[row, x] else ('.' if rgb[row, x].sum() < 200 else ('-' if rgb[row, x].sum() < 450 else '+')) for x in range(160)))
+    print(rgb[30:40:2, 18:34:2])

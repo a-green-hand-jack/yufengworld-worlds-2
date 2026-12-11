@@ -1,0 +1,64 @@
+"""Thin client for the airspace member routes (same routes ht-role uses)."""
+import json, os, urllib.request, urllib.error
+import numpy as np
+
+def _base():
+    ctx = json.load(open(os.environ['HT_RESOURCE_CONTEXT']))
+    def find(o):
+        if isinstance(o, dict):
+            if o.get('id') == 'airspace' and o.get('url'):
+                return o['url']
+            for v in o.values():
+                r = find(v)
+                if r: return r
+        elif isinstance(o, list):
+            for v in o:
+                r = find(v)
+                if r: return r
+        return None
+    return find(ctx).rstrip('/')
+
+BASE = _base()
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+def ask_raw(path, body=None):
+    req = urllib.request.Request(BASE + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''), 'Content-Type': 'application/json'})
+    try:
+        with _opener.open(req, timeout=60) as a:
+            return a.read(), {k.lower(): v for k, v in a.headers.items()}
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f'{e.code}: {e.read().decode("utf-8", "replace")}') from None
+
+def ask(path, body=None):
+    return json.loads(ask_raw(path, body)[0])
+
+def status():
+    s = ask('/member/status')
+    return s, s['aircraft'][0]
+
+def command(action, **kw):
+    return ask('/member/command', dict(aircraft='A1', action=action, **kw))
+
+def step(seconds):
+    return ask('/member/step', {'seconds': seconds})
+
+def gimbal(pitch=None, yaw=None):
+    b = {'aircraft': 'A1'}
+    if pitch is not None: b['pitch_deg'] = pitch
+    if yaw is not None: b['yaw_deg'] = yaw
+    return ask('/member/gimbal', b)
+
+def depth():
+    raw, h = ask_raw('/member/camera/A1.depth')
+    w, ht = int(h['x-depth-width']), int(h['x-depth-height'])
+    return np.frombuffer(raw, dtype='<f4').reshape(ht, w), float(h.get('x-sim-time', 'nan'))
+
+def jpg(path):
+    raw, h = ask_raw('/member/camera/A1.jpg')
+    open(path, 'wb').write(raw)
+
+def brief(a):
+    keys = ['north', 'east', 'height', 'agl_m', 'heading_deg', 'velocity_north', 'velocity_east', 'velocity_up',
+            'clearance_up_m', 'clearance_down_m', 'distance_to_goal', 'state', 'battery_percent']
+    return {k: a.get(k) for k in keys}

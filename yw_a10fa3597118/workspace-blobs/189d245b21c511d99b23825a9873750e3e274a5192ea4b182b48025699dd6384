@@ -1,0 +1,9 @@
+import json, subprocess, sys
+a = json.loads(subprocess.run(['ht-role', 'aircraft'], capture_output=True, text=True).stdout)
+s = a['aircraft'][0]
+print('t=%.2f N=%.1f E=%.1f H=%.1f vN=%.1f vE=%.1f vU=%.1f hdg=%.0f goal=%s d=%.1f up=%s dn=%s st=%s bat=%.0f' % (
+    a['sim_time'], s['north'], s['east'], s['height'], s['velocity_north'], s['velocity_east'], s['velocity_up'],
+    s['heading_deg'], s['goal'], s['distance_to_goal'], s['clearance_up_m'], s['clearance_down_m'], s['state'], s['battery_percent']))
+print(' '.join('%d:%.1f/%.1f' % (o['bearing_deg'], o['distance'], o['rises_to']) for o in s['obstacles']))
+if s['contacts']: print('contacts', s['contacts'])
+if a.get('verdict'): print('verdict', a['verdict'])

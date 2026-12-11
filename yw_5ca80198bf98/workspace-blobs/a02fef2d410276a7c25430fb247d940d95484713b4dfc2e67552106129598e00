@@ -1,0 +1,16 @@
+import json, sys, math
+sys.path.insert(0, '/hutian/repo/fc')
+import air
+from idtest import snap
+h = math.radians(38.45)
+def run(tag, n, dt=0.05, **cmd):
+    print(tag, air.command(**cmd))
+    for i in range(n):
+        air.step(dt)
+        f, r, row = snap(tag)
+        if i % 2 == 1:
+            print(f"{row['t']:.2f} N{row['north']:.2f} E{row['east']:.2f} H{row['height']:.2f} vN{row['velocity_north']:.2f} vE{row['velocity_east']:.2f} vU{row['velocity_up']:.2f} r{row['roll_deg']:.1f} p{row['pitch_deg']:.1f} hd{row['heading_deg']:.1f}")
+        if f['phase'] != 'flying': print(f); sys.exit()
+f, r, row = snap('pre'); print({k: r[k] for k in r if k not in ('obstacles',)})
+run('vstep', 40, action='velocity', north=3*math.cos(h), east=3*math.sin(h), up=1.0, seconds=10)
+run('vstop', 30, action='velocity', north=0.0, east=0.0, up=0.0, seconds=10)

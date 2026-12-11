@@ -1,0 +1,25 @@
+# A1 corridor flight: summary
+
+Scene `s2-portal-beam-slalom`, aircraft `A1` (quadrotor), start (N 0, E 0), goal (N 52, E 0), goal radius 2.2 m, time limit 56 s, height limit 8.5 m, speed limit 7 m/s.
+
+## Route and what I saw
+
+Obstacle positions came from the public `obstacles` list in `ht-role flight`; the aircraft's own sensor readings were checked against them during flight.
+
+1. Takeoff to 2 m (finished at sim 1.38 s).
+2. Path (speed 4 m/s): (8, 6, 2) -> (18, 6, 2) -> (20, -3.5, 1.5) -> (32, -3.5, 1.5) -> (36, 6, 2) -> (44, 6, 2) -> (52, 0, 1.5).
+   - First baffle (N 12..14) passed through the east gap (E 3..9).
+   - Low gate (N 25.1..26.9) passed at 1.5 m height, centred near E -3.5, under the beam (bottom 3.8 m).
+   - Second baffle (N 38..40) passed through the east gap; at N ~35 the aircraft read the baffle wall about 4.4 m ahead.
+3. Land at goal (sim 24.18 s).
+
+## Record
+
+- Environment verdict: flight ended, `arrived` (A1 landed at its goal, sim 24.18 s, within the 56 s limit).
+- Contacts reported: none along the route. Landing height 0.3 m at the reading after landing.
+- Max speed was below the 7 m/s limit (path speed 4 m/s; final approach under 1 m/s).
+
+## Notes
+
+- Run was in `lockstep` clock mode, with no reset granted (`resets_left` 0).
+- Sensor noise was reported off; the position knowledge came from the public obstacle map as well.

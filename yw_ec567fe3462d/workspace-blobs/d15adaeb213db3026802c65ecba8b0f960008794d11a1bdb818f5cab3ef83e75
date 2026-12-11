@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Depth-camera free-space steering toward a target point.
+usage: dnav.py N E H SPEED SECONDS_WALL [stop_radius]"""
+import json, math, subprocess, sys, time
+import numpy as np
+
+def run(*a):
+    return subprocess.run(['ht-role', *a], capture_output=True, text=True).stdout
+
+def state():
+    a = json.loads(run('aircraft')); return a, a['aircraft'][0]
+
+def clearance():
+    run('camera', 'A1', '--pitch', '0', '--yaw', '0', '--depth', '/tmp/dn.npy')
+    d = np.load('/tmp/dn.npy')[22:46]
+    d = np.where(d <= 0.1, 38.0, d)
+    return d.min(axis=0)  # per column, 160 entries, 90 deg fov
+
+def col_ang(c):
+    return math.degrees(math.atan((c - 79.5) / 80.0))
+
+def main():
+    tn, te, th, spd, secs = map(float, sys.argv[1:6])
+    rad = float(sys.argv[6]) if len(sys.argv) > 6 else 3.0
+    t0 = time.time()
+    angs = np.array([col_ang(c) for c in range(160)])
+    while time.time() - t0 < secs:
+        a, b = state()
+        if b['contacts'] or a.get('verdict'):
+            print('contact/verdict', b['contacts'], a.get('verdict')); return
+        dn, de = tn - b['north'], te - b['east']
+        dist = math.hypot(dn, de)
+        if dist < rad: break
+        hd = b['heading_deg']
+        goal_rel = (math.degrees(math.atan2(de, dn)) - hd + 540) % 360 - 180
+        c = clearance()
+        best = None
+        for th_c in range(-45, 46, 5):
+            w = 11 + 40 / max(3, 1)   # base half-width deg
+            m = np.abs(angs - th_c) <= 11
+            clr = c[m].min()
+            score = min(clr, 18) - 0.12 * abs(th_c - goal_rel) - (0.03 * abs(th_c))
+            if best is None or score > best[0]: best = (score, th_c, clr)
+        _, th_c, clr = best
+        # also respect the sector ring
+        v = min(spd, max(1.0, 0.3 * clr))
+        newhd = (hd + th_c) % 360
+        up = max(-1, min(1, (th - b['height']) * 0.8))
+        run('fly', 'A1', 'heading', '--heading', f'{newhd:.1f}', '--speed', f'{v:.2f}', '--climb', f'{up:.2f}', '--seconds', '2.0')
+        print(f"N{b['north']:.0f} E{b['east']:.0f} hd{hd:.0f} goal{goal_rel:.0f} pick{th_c} clr{clr:.0f} v{v:.1f}", flush=True)
+        time.sleep(0.6)
+    a, b = state()
+    print(a['sim_time'], 'N', b['north'], 'E', b['east'], 'H', b['height'], b['contacts'], a.get('verdict'))
+main()

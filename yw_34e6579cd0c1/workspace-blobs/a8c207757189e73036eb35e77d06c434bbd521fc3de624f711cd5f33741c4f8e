@@ -1,0 +1,15 @@
+#!/usr/bin/env python3
+"""Compact one-screen view of `ht-role aircraft` (read from stdin)."""
+import json, sys
+d = json.load(sys.stdin)
+a = d['aircraft'][0]
+print('t', d['sim_time'], 'phase', d['phase'], 'verdict', d['verdict'])
+keys = ['north', 'east', 'height', 'agl_m', 'heading_deg', 'pitch_deg', 'roll_deg',
+        'velocity_north', 'velocity_east', 'velocity_up', 'airspeed_m_s', 'mode', 'state',
+        'stall_warning', 'clearance_down_m', 'clearance_up_m', 'battery_percent',
+        'distance_to_goal', 'power_w', 'arrived']
+print(' '.join(f"{k}={a.get(k)}" for k in keys))
+print('cmd', a.get('command'))
+if a.get('contacts'): print('contacts', a['contacts'])
+for o in a['obstacles']:
+    print('  obs', o)

@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""Closed-loop slung-load flight of S1: boxcar-shaped (2 swing periods) position
+reference along a polyline, velocity feed-forward + position feedback, lockstep.
+
+usage: fly_s1.py STATE.json [--wps "n,e;n,e;..."] [--height H] [--until-north N]
+                 [--until-time T] [--vmax V]
+"""
+import argparse, json, math, os, subprocess, sys
+
+DT = 0.1            # reference sample
+STEP = 0.5          # sim seconds per control iteration
+T_BOX = 4.92        # two pendulum periods
+NBOX = int(round(T_BOX / DT))
+ACC = 0.5
+KP = 0.5
+VZ = 0.4
+
+
+def sh(*args):
+    out = subprocess.run(["ht-role", *args], capture_output=True, text=True)
+    txt = out.stdout.strip().splitlines()
+    for line in txt:
+        if line.startswith("{"):
+            return json.loads(line)
+    raise RuntimeError(out.stdout + out.stderr)
+
+
+def aircraft():
+    r = sh("aircraft")
+    return r["aircraft"][0], r
+
+
+ap = argparse.ArgumentParser()
+ap.add_argument("state")
+ap.add_argument("--wps")
+ap.add_argument("--height", type=float)
+ap.add_argument("--until-north", type=float)
+ap.add_argument("--until-time", type=float)
+ap.add_argument("--vmax", type=float)
+a = ap.parse_args()
+
+ac, full = aircraft()
+if os.path.exists(a.state):
+    st = json.load(open(a.state))
+else:
+    p0 = [ac["north"], ac["east"], ac["height"]]
+    st = {"raw": [p0] * (NBOX + 1), "wps": [], "sdot": 0.0, "h": p0[2], "vmax": 2.0, "log": []}
+if a.wps:
+    st["wps"] = [[float(x) for x in w.split(",")] for w in a.wps.split(";")]
+if a.height is not None:
+    st["h"] = a.height
+if a.vmax is not None:
+    st["vmax"] = a.vmax
+
+
+def advance_raw():
+    """advance the raw reference by DT; returns new raw point"""
+    n, e, h = st["raw"][-1]
+    wps = st["wps"]
+    rem = 0.0
+    q = (n, e)
+    for w in wps:
+        rem += math.hypot(w[0] - q[0], w[1] - q[1])
+        q = w
+    v = min(st["vmax"], st["sdot"] + ACC * DT, math.sqrt(max(0.0, 2 * ACC * 0.8 * rem)))
+    v = max(v, st["sdot"] - ACC * DT, 0.0) if rem > 0.02 else 0.0
+    st["sdot"] = v
+    d = v * DT
+    while wps and d > 0:
+        L = math.hypot(wps[0][0] - n, wps[0][1] - e)
+        if L <= d + 1e-9:
+            n, e = wps[0]
+            d -= L
+            wps.pop(0)
+        else:
+            n += (wps[0][0] - n) * d / L
+            e += (wps[0][1] - e) * d / L
+            d = 0
+    dh = st["h"] - h
+    h += max(-VZ * DT, min(VZ * DT, dh))
+    st["raw"].append([n, e, h])
+    st["raw"] = st["raw"][-(NBOX + 20):]
+
+
+def filt(k):
+    """filtered pos and vel with raw index k as newest sample"""
+    raw = st["raw"]
+    win = raw[k - NBOX:k + 1]
+    pf = [sum(p[i] for p in win) / len(win) for i in range(3)]
+    vf = [(raw[k][i] - raw[k - NBOX][i]) / T_BOX for i in range(3)]
+    return pf, vf
+
+
+maxswing = 0.0
+while True:
+    t = full["sim_time"]
+    if full.get("verdict") or full.get("phase") != "flying":
+        print("PHASE", full.get("phase"), full.get("verdict"))
+        break
+    pf, vf = filt(len(st["raw"]) - 1)
+    err = [pf[0] - ac["north"], pf[1] - ac["east"], pf[2] - ac["height"]]
+    corr = [max(-0.8, min(0.8, KP * x)) for x in err]
+    obs = {int(o["bearing_deg"]): o["distance"] for o in ac.get("obstacles", [])}
+    sw = ac.get("payload_swing_deg") or 0.0
+    maxswing = max(maxswing, sw)
+    rec = dict(t=t, n=ac["north"], e=ac["east"], h=ac["height"], agl=ac["agl_m"], sw=sw,
+               ten=ac.get("cable_tension_n"), rn=round(pf[0], 2), re=round(pf[1], 2), rh=round(pf[2], 2),
+               d0=obs.get(0), d90=obs.get(90), d180=obs.get(180), d270=obs.get(270),
+               roll=ac["roll_deg"], pitch=ac["pitch_deg"])
+    st["log"].append(rec)
+    print(json.dumps(rec), flush=True)
+    done = (not st["wps"]) and st["sdot"] == 0 and all(
+        abs(st["raw"][-1][i] - st["raw"][-1 - NBOX][i]) < 1e-6 for i in range(3))
+    if done or (a.until_north is not None and ac["north"] >= a.until_north) or \
+            (a.until_time is not None and t >= a.until_time):
+        break
+    rows = [[vf[i] + corr[i] for i in range(3)]]
+    for j in range(int(round(STEP / DT))):
+        advance_raw()
+        _, v = filt(len(st["raw"]) - 1)
+        rows.append([v[i] + corr[i] for i in range(3)])
+    rows += [rows[-1], rows[-1]]
+    json.dump({"kind": "velocity", "dt": DT, "rows": rows, "interpolate": "linear"}, open("/tmp/chunk.json", "w"))
+    r = sh("fly", "S1", "chunk", "--kind", "velocity", "--dt", str(DT), "--interpolate", "linear",
+           "--chunk-file", "/tmp/chunk.json", "--step-seconds", str(STEP))
+    if not r.get("accepted", True):
+        print("REJECTED", r)
+        break
+    if r.get("events"):
+        print("EVENTS", r["events"], flush=True)
+    ac, full = aircraft()
+    json.dump(st, open(a.state, "w"))
+
+json.dump(st, open(a.state, "w"))
+print("maxswing", maxswing, "sdot", st["sdot"], "wps", st["wps"])

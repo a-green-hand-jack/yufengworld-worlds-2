@@ -1,0 +1,282 @@
+"""Onboard loop for A1: depth-camera occupancy grid, A* through unknown space, stick commands, lockstep."""
+import heapq
+import json
+import math
+import sys
+import time
+
+import numpy as np
+
+import api
+
+NAME = 'A1'
+GOAL = (336.0, 0.0)
+RES = 0.5                       # map cell, m
+N0, N1, E0, E1 = -40.0, 390.0, -200.0, 200.0
+NR, ER = int((N1 - N0) / RES), int((E1 - E0) / RES)
+PRES = 1.0                      # planning cell, m
+PK = int(PRES / RES)
+CRUISE_H = float(sys.argv[1]) if len(sys.argv) > 1 else 4.0
+STEP_S = 0.3
+MAX_SPEED = 5.0
+GIMBAL_YAWS = (-90, -45, 0, 45, 90)
+USE_ATTITUDE = True
+FX, FY, CX, CY = 160.0, 160.0, 160.0, 90.0
+SUB = 2
+
+log = open('/tmp/fly.log', 'a')
+
+
+def say(*parts):
+    line = ' '.join(str(p) for p in parts)
+    print(line, flush=True)
+    log.write(line + '\n')
+    log.flush()
+
+
+# log-odds style evidence: positive = occupied
+grid = np.zeros((NR, ER), dtype=np.float32)
+
+vv, uu = np.mgrid[0:180:SUB, 0:320:SUB]
+RAY_R = (uu - CX) / FX
+RAY_D = (vv - CY) / FY
+
+
+def cell(n, e):
+    return int((n - N0) / RES), int((e - E0) / RES)
+
+
+def integrate(depth, a, gyaw):
+    """Project one depth frame into the grid."""
+    z = depth[::SUB, ::SUB]
+    ok = (z > 0.3) & (z < 29.0)
+    f = z
+    r = RAY_R * z
+    u = -RAY_D * z
+    th = math.radians(a['camera_pitch_deg'])
+    if USE_ATTITUDE:
+        th += math.radians(a['pitch_deg'])
+    f2 = f * math.cos(th) - u * math.sin(th)
+    u2 = f * math.sin(th) + u * math.cos(th)
+    az = math.radians(a['heading_deg'] + gyaw)
+    dn = f2 * math.cos(az) - r * math.sin(az)
+    de = f2 * math.sin(az) + r * math.cos(az)
+    hz = a['height'] + u2 - 0.05
+    ground = a['height'] - (a['agl_m'] if a['agl_m'] is not None else a['height'])
+    rng = np.hypot(dn, de)
+    obst = ok & (hz > ground + 1.0) & (hz < a['height'] + 1.6) & (rng < 26.0)
+    pn, pe = a['north'], a['east']
+    # free space: per image column, up to nearest obstacle (or farthest valid ground / horizon)
+    ncol = z.shape[1]
+    for c in range(0, ncol, 1):
+        col_ok = ok[:, c]
+        col_ob = obst[:, c]
+        if col_ob.any():
+            rmax = rng[col_ob, c].min() - 0.8
+        else:
+            valid = col_ok & (hz[:, c] <= ground + 1.0)
+            horizon_far = not col_ok[int(CY / SUB)]
+            rmax = 24.0 if horizon_far else (rng[valid, c].max() - 0.8 if valid.any() else 0.0)
+        rmax = min(rmax, 24.0)
+        if rmax <= 0.5:
+            continue
+        # azimuth of this column
+        ang = az + math.atan2(RAY_R[0, c], 1.0)
+        ts = np.arange(0.5, rmax, RES * 0.8)
+        ci = ((pn + ts * math.cos(ang) - N0) / RES).astype(int)
+        cj = ((pe + ts * math.sin(ang) - E0) / RES).astype(int)
+        m = (ci >= 0) & (ci < NR) & (cj >= 0) & (cj < ER)
+        grid[ci[m], cj[m]] -= 0.4
+    ci = ((pn + dn[obst] - N0) / RES).astype(int)
+    cj = ((pe + de[obst] - E0) / RES).astype(int)
+    m = (ci >= 0) & (ci < NR) & (cj >= 0) & (cj < ER)
+    np.add.at(grid, (ci[m], cj[m]), 1.0)
+    return int(obst.sum())
+
+
+def dilate(mask, r):
+    out = mask.copy()
+    for di in range(-r, r + 1):
+        for dj in range(-r, r + 1):
+            if di * di + dj * dj > r * r:
+                continue
+            out |= np.roll(np.roll(mask, di, 0), dj, 1)
+    return out
+
+
+def plan_layers():
+    np.clip(grid, -6, 12, out=grid)
+    occ = grid > 1.5
+    free = grid < -0.5
+    pr, pe = NR // PK, ER // PK
+    occ_p = occ[:pr * PK, :pe * PK].reshape(pr, PK, pe, PK).any(axis=(1, 3))
+    free_p = free[:pr * PK, :pe * PK].reshape(pr, PK, pe, PK).all(axis=(1, 3))
+    blocked = dilate(occ_p, 2)
+    near = dilate(occ_p, 4) & ~blocked
+    cost = np.ones((pr, pe), dtype=np.float32)
+    cost[~free_p] = 1.6
+    cost[near] += 1.5
+    cost[blocked] = np.inf
+    return cost, occ_p, free_p
+
+
+def astar(cost, start, goal):
+    pr, pe = cost.shape
+    sx, sy = start
+    gx, gy = goal
+    if not np.isfinite(cost[sx, sy]):
+        # escape: allow starting inside inflation
+        pass
+    cl = cost.tolist()
+    INF = float('inf')
+    g = {start: 0.0}
+    came = {}
+    h0 = math.hypot(sx - gx, sy - gy)
+    heap = [(h0, 0.0, start)]
+    nbrs = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0),
+            (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)]
+    closed = set()
+    while heap:
+        f, gc, cur = heapq.heappop(heap)
+        if cur in closed:
+            continue
+        closed.add(cur)
+        if cur == goal:
+            path = [cur]
+            while cur in came:
+                cur = came[cur]
+                path.append(cur)
+            return path[::-1]
+        x, y = cur
+        for dx, dy, w in nbrs:
+            nx, ny = x + dx, y + dy
+            if nx < 0 or ny < 0 or nx >= pr or ny >= pe:
+                continue
+            c = cl[nx][ny]
+            if c == INF and cur != start:
+                continue
+            if c == INF:
+                c = 5.0
+            ng = gc + w * c
+            if ng < g.get((nx, ny), INF):
+                g[(nx, ny)] = ng
+                came[(nx, ny)] = cur
+                heapq.heappush(heap, (ng + math.hypot(nx - gx, ny - gy), ng, (nx, ny)))
+    return None
+
+
+def pcell(n, e):
+    return int((n - N0) / PRES), int((e - E0) / PRES)
+
+
+def pworld(c):
+    return N0 + (c[0] + 0.5) * PRES, E0 + (c[1] + 0.5) * PRES
+
+
+def wrap(a):
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def lidar_clear(a, bearing):
+    """Nearest lidar return within +-45 deg of a world bearing."""
+    best = 99.0
+    for o in a['obstacles']:
+        if abs(wrap(o['bearing_deg'] - bearing)) <= 45 and o['rises_to'] > 1.0:
+            best = min(best, o['distance'])
+    return best
+
+
+def main():
+    t0 = time.time()
+    path = None
+    it = 0
+    landing = False
+    while True:
+        found, a = api.status(NAME)
+        sim = found['sim_time']
+        if found.get('verdict') or found.get('phase') not in ('flying', None):
+            say('END', json.dumps(found.get('verdict')), found.get('phase'))
+            break
+        if a['arrived'] or a['state'] == 'landed' and landing:
+            say('LANDED', sim, a['north'], a['east'], a['arrived'])
+            break
+        nobs = 0
+        for gy in GIMBAL_YAWS:
+            api.gimbal(NAME, pitch=0, yaw=gy)
+            d, _ = api.depth(NAME)
+            nobs += integrate(d, a, gy)
+        pn, pe = a['north'], a['east']
+        dist_goal = math.hypot(GOAL[0] - pn, GOAL[1] - pe)
+        if dist_goal < 1.5 or landing:
+            if not landing:
+                say('LAND at', sim, pn, pe)
+                api.command(NAME, 'land')
+                landing = True
+            r = api.step(1.0)
+            for ev in r.get('events', []):
+                say('EV', json.dumps(ev))
+            continue
+        cost, occ_p, free_p = plan_layers()
+        start = pcell(pn, pe)
+        goal = pcell(*GOAL)
+        tp = time.time()
+        path = astar(cost, start, goal)
+        tp = time.time() - tp
+        if path is None:
+            say('NO PATH', sim)
+            api.command(NAME, 'hover')
+            api.step(STEP_S)
+            continue
+        # lookahead: farthest path point within 6 m that keeps line-of-sight clear
+        target = pworld(path[min(len(path) - 1, 1)])
+        for k in range(1, min(len(path), 9)):
+            w = pworld(path[k])
+            if math.hypot(w[0] - pn, w[1] - pe) > 6.0:
+                break
+            target = w
+        if dist_goal < 8.0:
+            target = GOAL
+        dn, de = target[0] - pn, target[1] - pe
+        dd = math.hypot(dn, de) + 1e-6
+        bearing = math.degrees(math.atan2(de, dn)) % 360
+        # speed: slower through unknown cells and near obstacles, and when turning
+        ahead_unknown = sum(1 for c in path[1:12] if not free_p[c]) if len(path) > 1 else 0
+        speed = MAX_SPEED if ahead_unknown == 0 else max(2.5, MAX_SPEED - 0.4 * ahead_unknown)
+        lc = lidar_clear(a, bearing)
+        if lc < 6.0:
+            speed = min(speed, max(1.0, (lc - 1.5) * 0.8))
+        hdg_err = wrap(bearing - a['heading_deg'])
+        if abs(hdg_err) > 60:
+            speed = min(speed, 2.0)
+        if dist_goal < 12:
+            speed = min(speed, max(1.0, dist_goal * 0.4))
+        speed = min(speed, dd * 1.2 + 0.5)
+        vn, ve = speed * dn / dd, speed * de / dd
+        h = math.radians(a['heading_deg'])
+        fwd = vn * math.cos(h) + ve * math.sin(h)
+        right = -vn * math.sin(h) + ve * math.cos(h)
+        up = max(-1.5, min(1.5, (CRUISE_H - a['height']) * 0.8))
+        cu = a.get('clearance_up_m')
+        if cu is not None and cu < 1.5:
+            up = min(up, -0.5)
+        yaw_rate = max(-90.0, min(90.0, hdg_err * 2.0))
+        api.command(NAME, 'stick', forward=round(fwd, 3), right=round(right, 3), up=round(up, 3),
+                    yaw_rate=round(yaw_rate, 2), seconds=2.0)
+        r = api.step(STEP_S)
+        for ev in r.get('events', []):
+            say('EV', json.dumps(ev))
+        if it % 5 == 0:
+            say(f't={sim:.1f} pos=({pn:.1f},{pe:.1f},{a["height"]:.1f}) hdg={a["heading_deg"]:.0f} '
+                f'v=({a["velocity_north"]:.1f},{a["velocity_east"]:.1f}) tgt=({target[0]:.1f},{target[1]:.1f}) '
+                f'spd={speed:.1f} lc={lc:.1f} unk={ahead_unknown} plen={len(path)} obs={nobs} '
+                f'plan={tp:.2f}s wall={time.time() - t0:.0f}s bat={a["battery_percent"]} cu={cu}')
+        if it % 50 == 0:
+            np.save('/tmp/grid.npy', grid)
+            with open('/tmp/path.json', 'w') as fh:
+                json.dump([pworld(c) for c in path], fh)
+        it += 1
+    np.save('/tmp/grid.npy', grid)
+
+
+if __name__ == '__main__':
+    main()

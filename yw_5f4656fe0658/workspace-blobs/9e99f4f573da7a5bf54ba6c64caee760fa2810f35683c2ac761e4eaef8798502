@@ -1,0 +1,7 @@
+from lib import *
+print(sh('fly','S1','land','--step-seconds',0.5)[:300])
+for i in range(30):
+    a=state(); show(a)
+    if a['verdict'] or a['state']=='landed' or a['phase']!='flying': break
+    print(sh('step','--seconds',0.5)[:300].strip())
+print(sh('aircraft')[-400:])

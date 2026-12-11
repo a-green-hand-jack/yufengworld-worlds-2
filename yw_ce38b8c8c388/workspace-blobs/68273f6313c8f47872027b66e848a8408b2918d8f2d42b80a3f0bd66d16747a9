@@ -1,0 +1,35 @@
+import json, os, sys
+import ctl
+
+STATE = '/hutian/repo/log/state.json'
+LEGS = {
+    'A2': [dict(bearing=180, end=96.0, centre=-78.0, height=8.3, speed=5.5),
+           dict(bearing=90, end=78.0, centre=96.0, height=8.3, speed=7.5),
+           dict(bearing=180, end=0.0, centre=78.0, height=8.3, speed=7.5)],
+    'H2': [dict(bearing=180, end=96.0, centre=78.0, height=2.2, speed=7.5),
+           dict(bearing=270, end=-78.0, centre=96.0, height=2.2, speed=7.5),
+           dict(bearing=180, end=0.0, centre=-78.0, height=2.2, speed=7.5)],
+}
+if os.path.exists('/hutian/repo/log/legs.json'):
+    LEGS = json.load(open('/hutian/repo/log/legs.json'))
+state = json.load(open(STATE)) if os.path.exists(STATE) else {}
+planes = []
+for name in sys.argv[3].split(',') if len(sys.argv) > 3 else ('A2', 'H2'):
+    p = ctl.Plane(name, LEGS[name])
+    p.i = state.get(name, {}).get('i', 0)
+    p.done = state.get(name, {}).get('done', False)
+    planes.append(p)
+seconds = float(sys.argv[1])
+stop_rem = float(sys.argv[2]) if len(sys.argv) > 2 else -1
+
+
+def stop_if(rows):
+    return any(r.get('remain') is not None and r['remain'] < stop_rem and not r.get('held') for r in rows)
+
+
+with open('/hutian/repo/log/flight.jsonl', 'a') as logf:
+    why = ctl.run(planes, seconds, logf, stop_if if stop_rem > 0 else None)
+for p in planes:
+    state[p.name] = dict(i=p.i, done=p.done)
+json.dump(state, open(STATE, 'w'))
+print('returned', why, state)

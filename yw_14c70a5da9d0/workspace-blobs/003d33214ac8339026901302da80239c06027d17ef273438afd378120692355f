@@ -1,0 +1,4 @@
+#!/bin/bash
+export AIRSPACE_URL=$(ht-resource url airspace 2>/dev/null)
+echo "url=${AIRSPACE_URL:-none} tok=${HT_RESOURCE_TOKEN:+set}"
+/hutian/.venv/bin/python3 -c "import fc; a=fc.a1(); print(fc.line(a))" 2>&1 | tail -1

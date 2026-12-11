@@ -1,0 +1,13 @@
+#!/bin/sh
+# Step with the pilots and log the tracks after every barrier.
+# usage: watch.sh SLICE_SECONDS MAX_WALL_SECONDS LOGFILE
+slice=$1; end=$(( $(date +%s) + $2 )); log=$3
+while [ "$(date +%s)" -lt "$end" ]; do
+  s=$(timeout 100 ht-role step --seconds "$slice") || { echo "step: no barrier yet" >>"$log"; continue; }
+  t=$(ht-role tracks)
+  echo "$s" >>"$log"; echo "$t" >>"$log"
+  case "$s$t" in *'"verdict": null'*) ;; *) echo "END"; break;; esac
+  case "$s" in *'"events": []'*) ;; *) echo "EVENT: $s"; break;; esac
+  case "$t" in *'"tower-north": [], "tower-south": []'*) ;; *) echo "TRACK: $t";; esac
+done
+tail -n 2 "$log"

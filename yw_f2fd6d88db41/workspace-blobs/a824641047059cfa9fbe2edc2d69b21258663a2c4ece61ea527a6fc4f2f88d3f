@@ -1,0 +1,10 @@
+import json, subprocess, sys
+d = json.loads(subprocess.run(['ht-role', 'aircraft'], capture_output=True, text=True).stdout)
+a = d['aircraft'][0]
+known = {'agl_m','aircraft','airframe','angular_velocity_body','arrived','battery_percent','camera_pitch_deg','camera_yaw_deg','clearance_down_m','clearance_up_m','command','contacts','distance_to_goal','east','goal','goal_ground_m','heading_deg','height','north','obstacles','pitch_deg','roll_deg','specific_force_body','state','velocity_east','velocity_north','velocity_up'}
+print(f"t={d['sim_time']:.1f} ph={d['phase']} N={a['north']:.1f} E={a['east']:.1f} H={a['height']:.1f} agl={a['agl_m']} v=({a['velocity_north']:.1f},{a['velocity_east']:.1f},{a['velocity_up']:.1f}) hdg={a['heading_deg']:.0f} up={a['clearance_up_m']} dn={a['clearance_down_m']} st={a['state']} bat={a['battery_percent']} contacts={a['contacts']} cmd={a['command'] and a['command'].get('action')}/{a['command'] and a['command'].get('status')} verdict={d['verdict']}")
+print(' obs:', ' '.join(f"{o['bearing_deg']:.0f}:{o['distance']:.1f}/{o['rises_to']:.0f}" for o in a['obstacles']))
+for k in a:
+    if k not in known: print(' EXTRA', k, json.dumps(a[k])[:600])
+for k in d:
+    if k not in ('aircraft','episode','phase','resets_left','sim_time','step','verdict'): print(' DEXTRA', k, json.dumps(d[k])[:600])

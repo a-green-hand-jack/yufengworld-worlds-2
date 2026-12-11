@@ -1,0 +1,70 @@
+"""Step the lockstep clock and watch tower-north radar tracks.
+
+Prints one line per step with every track and the pairwise 3D distances,
+and stops early when a pair is predicted to close under ALERT_M within
+LOOKAHEAD_S, when the verdict arrives, or after MAX_STEPS.
+"""
+import itertools
+import json
+import subprocess
+import sys
+
+import numpy as np
+
+STEP_S = float(sys.argv[1]) if len(sys.argv) > 1 else 1.0
+MAX_STEPS = int(sys.argv[2]) if len(sys.argv) > 2 else 20
+ALERT_M = 7.0
+LOOKAHEAD_S = 4.0
+
+
+def run(*args):
+    out = subprocess.run(["ht-role", *args], capture_output=True, text=True, timeout=600)
+    return json.loads(out.stdout)
+
+
+def state(track):
+    """Position (north, east, up) and velocity from a track record."""
+    pos = np.array(track.get("position") or [track.get("north"), track.get("east"), track.get("height")], float)
+    vel = track.get("velocity")
+    if vel is None:
+        spd = float(track.get("speed", 0.0))
+        hdg = np.radians(float(track.get("heading", 0.0)))
+        vel = [spd * np.cos(hdg), spd * np.sin(hdg), float(track.get("climb", 0.0))]
+    return pos, np.array(vel, float)
+
+
+def cpa(p1, v1, p2, v2):
+    dp, dv = p2 - p1, v2 - v1
+    t = 0.0 if dv @ dv < 1e-9 else max(0.0, -(dp @ dv) / (dv @ dv))
+    return t, float(np.linalg.norm(dp + dv * t))
+
+
+for _ in range(MAX_STEPS):
+    st = run("step", "--seconds", str(STEP_S))
+    tr = run("tracks")
+    tracks = tr["stations"].get("tower-north", [])
+    named = {}
+    for t in tracks:
+        name = t.get("aircraft") or t.get("id") or t.get("name") or str(len(named))
+        named[name] = state(t)
+    line = [f"t={tr['sim_time']:.1f}"]
+    for n, (p, v) in sorted(named.items()):
+        line.append(f"{n}:N{p[0]:.1f} E{p[1]:.1f} h{p[2]:.1f} v{np.linalg.norm(v[:2]):.1f}")
+    alerts = []
+    for (a, (pa, va)), (b, (pb, vb)) in itertools.combinations(sorted(named.items()), 2):
+        d = float(np.linalg.norm(pa - pb))
+        tc, dc = cpa(pa, va, pb, vb)
+        line.append(f"{a}-{b}:{d:.1f}m cpa{dc:.1f}@{tc:.1f}s")
+        if d < ALERT_M or (tc <= LOOKAHEAD_S and dc < ALERT_M):
+            alerts.append(f"{a}-{b}")
+    print(" | ".join(line), flush=True)
+    if st.get("events"):
+        print("EVENTS", json.dumps(st["events"]), flush=True)
+    if tracks and _ == 0:
+        print("RAW", json.dumps(tracks[0]), flush=True)
+    if tr.get("verdict") or st.get("phase") != "flying":
+        print("VERDICT", json.dumps(tr.get("verdict")), st.get("phase"), flush=True)
+        break
+    if alerts:
+        print("ALERT", alerts, flush=True)
+        break

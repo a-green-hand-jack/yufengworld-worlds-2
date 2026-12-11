@@ -1,0 +1,49 @@
+import json, heapq, sys
+import numpy as np
+
+f = json.load(open(sys.argv[1]))
+H = float(sys.argv[2]); MARGIN = float(sys.argv[3]); RES = 0.5
+boxes = [o for o in f["obstacles"] if o["bottom"] < H + 0.0 and o["top"] > 0 and not (o["bottom"] > H)]
+# only obstacles that reach down to the flight height block the path
+boxes = [o for o in f["obstacles"] if o["bottom"] <= H <= o["top"] or o["bottom"] <= H]
+boxes = [o for o in f["obstacles"] if o["bottom"] < H]
+N0, N1, E0, E1 = -40.0, 310.0, -135.0, 135.0
+nn = int((N1 - N0) / RES) + 1; ne = int((E1 - E0) / RES) + 1
+grid = np.zeros((nn, ne), bool)
+for o in boxes:
+    n0, n1 = o["north"]; e0, e1 = o["east"]
+    n0 -= MARGIN; n1 += MARGIN; e0 -= MARGIN; e1 += MARGIN
+    i0 = max(0, int(np.ceil((n0 - N0) / RES))); i1 = min(nn - 1, int(np.floor((n1 - N0) / RES)))
+    j0 = max(0, int(np.ceil((e0 - E0) / RES))); j1 = min(ne - 1, int(np.floor((e1 - E0) / RES)))
+    if i0 <= i1 and j0 <= j1:
+        grid[i0:i1 + 1, j0:j1 + 1] = True
+def idx(n, e): return int(round((n - N0) / RES)), int(round((e - E0) / RES))
+s = idx(0.0, -26.0); g = idx(300.0, 26.0)
+print("start blocked", grid[s], "goal blocked", grid[g])
+dist = {s: 0.0}; prev = {}
+pq = [(0.0, s)]
+moves = [(-1,0),(1,0),(0,-1),(0,1),(1,1),(1,-1),(-1,1),(-1,-1)]
+while pq:
+    d, u = heapq.heappop(pq)
+    if u == g: break
+    if d > dist.get(u, 1e18): continue
+    for di, dj in moves:
+        v = (u[0] + di, u[1] + dj)
+        if not (0 <= v[0] < nn and 0 <= v[1] < ne) or grid[v]: continue
+        w = np.hypot(di, dj) * RES
+        if d + w < dist.get(v, 1e18):
+            dist[v] = d + w; prev[v] = u; heapq.heappush(pq, (d + w, v))
+if g not in prev and g != s:
+    print("NO PATH"); sys.exit(1)
+path = [g]
+while path[-1] != s: path.append(prev[path[-1]])
+path.reverse()
+pts = [(N0 + i * RES, E0 + j * RES) for i, j in path]
+# simplify: keep points where direction changes
+keep = [pts[0]]
+for k in range(1, len(pts) - 1):
+    a = np.array(pts[k]) - np.array(keep[-1]); b = np.array(pts[k + 1]) - np.array(pts[k])
+    if abs(a[0] * b[1] - a[1] * b[0]) > 1e-6 or np.dot(a, b) < 0: keep.append(pts[k])
+keep.append(pts[-1])
+print("length", round(sum(np.hypot(*(np.array(keep[k+1]) - np.array(keep[k]))) for k in range(len(keep)-1)), 1))
+for p in keep: print(round(p[0], 1), round(p[1], 1))

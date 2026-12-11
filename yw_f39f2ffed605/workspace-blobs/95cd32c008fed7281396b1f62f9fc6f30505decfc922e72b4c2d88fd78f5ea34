@@ -1,0 +1,15 @@
+# Flight summary: A1 tracking and landing on the drifting barge
+
+Record: arrived (environment ended the flight as `arrived` at sim time 15.62 s). Final verdict is the environment's; not yet issued at time of writing.
+
+What I saw myself, in order (sim time, A1 north/east, height, barge goal north/east):
+- t=1.4 s: takeoff done, height 2.0 m; barge at N 34.69, E -0.12.
+- t=5.4 s: goto N34 E0 h6 at 4 m/s; A1 N 14.5, height 6.0; barge at N 36.69, E -1.61 (about +0.5 m/s north, -0.37 m/s east).
+- t=9.4 s: retargeted to predicted barge point N38.5 E-3.0, height 4; A1 N 30.4 E -1.8; barge at N 38.69, E -3.61.
+- t=12.4 s: retargeted to N40.5 E-5.2, height 2.5 m, speed 3 m/s; A1 N 39.2 E -4.9 at 2.5 m, 1.1 m from barge (N 40.19, E -4.38).
+- t=12.4 s: issued `land` from inside the 2.8 m goal radius at low height.
+- t=15.62 s: landed; A1 N 40.37 E -5.14; barge had moved to N 41.81 E -3.97 by then (reported distance 1.9 m).
+
+Limits held: height at most 6 m, speed at most about 4 m/s (below the 5.5 m/s limit), finished well within the 120 s time limit.
+
+Lesson: the barge moved about 0.5 m/s north and drifted east at a similar rate. Landing as soon as I was inside the radius left about 2 m of drift during the last seconds of descent; leading the target a little more would have helped.

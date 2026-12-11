@@ -1,0 +1,41 @@
+"""Lockstep driver for A1: thin wrappers over ht-role that log every state to flight_log.jsonl."""
+import json, subprocess, sys
+
+LOG = "/hutian/repo/flight/flight_log.jsonl"
+
+def sh(*args):
+    out = subprocess.run(["ht-role", *map(str, args)], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise RuntimeError(f"ht-role {args}: {out.stdout} {out.stderr}")
+    return json.loads(out.stdout)
+
+def state():
+    s = sh("aircraft")
+    a = s["aircraft"][0]
+    rec = {k: a.get(k) for k in ("north", "east", "height", "agl_m", "velocity_north", "velocity_east",
+                                 "velocity_up", "heading_deg", "roll_deg", "pitch_deg", "state", "command",
+                                 "battery_percent", "arrived", "distance_to_goal", "clearance_up_m")}
+    rec.update(sim_time=s["sim_time"], phase=s["phase"], verdict=s["verdict"])
+    with open(LOG, "a") as f:
+        f.write(json.dumps(rec) + "\n")
+    return rec
+
+def show(r):
+    sp = (r["velocity_north"] ** 2 + r["velocity_east"] ** 2) ** 0.5
+    print(f"t={r['sim_time']:7.2f} N={r['north']:7.2f} E={r['east']:7.2f} H={r['height']:5.2f} "
+          f"v=({r['velocity_north']:5.2f},{r['velocity_east']:5.2f},{r['velocity_up']:5.2f}) |v|={sp:4.2f} "
+          f"hdg={r['heading_deg']:6.1f} {r['state']} bat={r['battery_percent']} ph={r['phase']} "
+          f"cmd={json.dumps(r['command'])[:60]}", flush=True)
+
+def step(seconds):
+    ev = sh("step", "--seconds", seconds)
+    if ev.get("events"):
+        print("EVENTS", ev["events"], flush=True)
+    return ev
+
+if __name__ == "__main__":
+    n, dt = int(sys.argv[1]), float(sys.argv[2])
+    show(state())
+    for _ in range(n):
+        step(dt)
+        show(state())

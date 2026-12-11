@@ -1,0 +1,117 @@
+"""Minimal baseline JPEG decoder (numpy only): enough for the 160x90 camera frames."""
+import numpy as np
+
+ZZ = [0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20, 13, 6, 7, 14, 21,
+      28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59, 52, 45, 38, 31, 39, 46, 53, 60, 61,
+      54, 47, 55, 62, 63]
+_k = np.arange(8)
+_C = np.cos((2 * _k[None, :] + 1) * _k[:, None] * np.pi / 16) * 0.5
+_C[0, :] *= 1 / np.sqrt(2)
+
+
+def _huff(counts, symbols):
+    table = {}; code = 0; k = 0
+    for length in range(1, 17):
+        for _ in range(counts[length - 1]):
+            table[(length, code)] = symbols[k]; k += 1; code += 1
+        code <<= 1
+    return table
+
+
+def decode(data):
+    i = 2; qt = {}; ht = {}; comps = []; W = H = 0
+    while True:
+        assert data[i] == 0xFF
+        mk = data[i + 1]; L = int.from_bytes(data[i + 2:i + 4], 'big'); seg = data[i + 4:i + 2 + L]
+        if mk == 0xDB:
+            j = 0
+            while j < len(seg):
+                pq, tq = seg[j] >> 4, seg[j] & 15
+                assert pq == 0
+                qt[tq] = np.array(list(seg[j + 1:j + 65]), dtype=np.int32); j += 65
+        elif mk == 0xC0:
+            H = int.from_bytes(seg[1:3], 'big'); W = int.from_bytes(seg[3:5], 'big')
+            n = seg[5]
+            for c in range(n):
+                cid, hv, tq = seg[6 + 3 * c:9 + 3 * c]
+                comps.append({'id': cid, 'h': hv >> 4, 'v': hv & 15, 'tq': tq})
+        elif mk == 0xC4:
+            j = 0
+            while j < len(seg):
+                tc, th = seg[j] >> 4, seg[j] & 15
+                counts = list(seg[j + 1:j + 17]); n = sum(counts)
+                ht[(tc, th)] = _huff(counts, list(seg[j + 17:j + 17 + n])); j += 17 + n
+        elif mk == 0xDA:
+            ns = seg[0]
+            for c in range(ns):
+                cid, t = seg[1 + 2 * c], seg[2 + 2 * c]
+                for comp in comps:
+                    if comp['id'] == cid:
+                        comp['td'], comp['ta'] = t >> 4, t & 15
+            i += 2 + L
+            break
+        elif mk in (0xC2, 0xDD):
+            raise ValueError('unsupported jpeg')
+        i += 2 + L
+    # entropy data -> bit string
+    raw = bytearray(); j = i
+    while j < len(data):
+        b = data[j]
+        if b == 0xFF:
+            nb = data[j + 1]
+            if nb == 0: raw.append(0xFF); j += 2; continue
+            if nb == 0xD9: break
+            j += 2; continue
+        raw.append(b); j += 1
+    bits = bin(int.from_bytes(bytes(raw), 'big'))[2:].zfill(len(raw) * 8) + '1' * 64
+    pos = 0
+
+    def sym(table):
+        nonlocal pos
+        code = 0
+        for length in range(1, 17):
+            code = (code << 1) | (bits[pos] == '1'); pos += 1
+            s = table.get((length, code))
+            if s is not None:
+                return s
+        raise ValueError('bad huffman code')
+
+    def recv(n):
+        nonlocal pos
+        if n == 0: return 0
+        v = int(bits[pos:pos + n], 2); pos += n
+        return v if v >= (1 << (n - 1)) else v - (1 << n) + 1
+
+    hmax = max(c['h'] for c in comps); vmax = max(c['v'] for c in comps)
+    mw, mh = 8 * hmax, 8 * vmax
+    nx, ny = -(-W // mw), -(-H // mh)
+    planes = [np.zeros((ny * 8 * c['v'], nx * 8 * c['h']), np.float32) for c in comps]
+    pred = [0] * len(comps)
+    for my in range(ny):
+        for mx in range(nx):
+            for ci, c in enumerate(comps):
+                dct, act, q = ht[(0, c['td'])], ht[(1, c['ta'])], qt[c['tq']]
+                for by in range(c['v']):
+                    for bx in range(c['h']):
+                        blk = np.zeros(64, np.float32)
+                        t = sym(dct); pred[ci] += recv(t); blk[0] = pred[ci] * q[0]
+                        k = 1
+                        while k < 64:
+                            rs = sym(act); r, s = rs >> 4, rs & 15
+                            if s == 0:
+                                if r == 15: k += 16; continue
+                                break
+                            k += r
+                            blk[ZZ[k]] = recv(s) * q[k]; k += 1
+                        px = _C.T @ blk.reshape(8, 8) @ _C + 128
+                        y0, x0 = (my * c['v'] + by) * 8, (mx * c['h'] + bx) * 8
+                        planes[ci][y0:y0 + 8, x0:x0 + 8] = px
+    full = []
+    for c, p in zip(comps, planes):
+        p = np.repeat(np.repeat(p, vmax // c['v'], 0), hmax // c['h'], 1)[:H, :W]
+        full.append(p)
+    if len(full) == 1:
+        return np.clip(np.stack([full[0]] * 3, -1), 0, 255).astype(np.uint8)
+    Y, Cb, Cr = full[0], full[1] - 128, full[2] - 128
+    rgb = np.stack([Y + 1.402 * Cr, Y - 0.344136 * Cb - 0.714136 * Cr, Y + 1.772 * Cb], -1)
+    return np.clip(rgb, 0, 255).astype(np.uint8)

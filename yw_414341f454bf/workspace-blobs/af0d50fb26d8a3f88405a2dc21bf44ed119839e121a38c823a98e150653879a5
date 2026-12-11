@@ -1,0 +1,3 @@
+{"step": {"events": [], "phase": "flying", "sim_time": 5.36}, "tracks": {"phase": "flying", "sim_time": 5.4, "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"events": [], "phase": "flying", "sim_time": 5.56, "waiting_for": ["pilot-b"]}, "tracks": {"phase": "flying", "sim_time": 5.6, "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"events": [], "phase": "flying", "sim_time": 7.56}, "tracks": {"phase": "flying", "sim_time": 7.6, "stations": {"tower-north": []}, "verdict": null}}

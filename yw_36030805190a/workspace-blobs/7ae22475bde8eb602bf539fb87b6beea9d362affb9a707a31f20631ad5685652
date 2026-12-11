@@ -1,0 +1,94 @@
+#!/usr/bin/env python3
+"""Sequential 4-station relay for A1: cruise high, drop into each station box, land at goal."""
+import json, math, subprocess, sys, time
+
+H_CRUISE = 18.5
+H_STATION = 5.0
+V = 7.0
+STATIONS = [(55.0, 22.0), (110.0, 66.0), (165.0, -66.0), (220.0, -22.0)]
+GOAL = (220.0, 66.0)
+LOG = open('/hutian/repo/flight/log.jsonl', 'a')
+
+
+def sh(*args):
+    out = subprocess.run(['ht-role', *args], capture_output=True, text=True).stdout
+    try:
+        return json.loads(out)
+    except Exception:
+        return {'raw': out}
+
+
+def state():
+    d = sh('aircraft')
+    a = d['aircraft'][0]
+    a['sim_time'] = d['sim_time']; a['phase'] = d.get('phase'); a['verdict'] = d.get('verdict')
+    LOG.write(json.dumps(a) + '\n'); LOG.flush()
+    return a
+
+
+def goto(n, e, h, v=V):
+    r = sh('fly', 'A1', 'goto', '--north', str(n), '--east', str(e), '--height', str(h), '--speed', str(v))
+    print('  goto', n, e, h, v, r, flush=True)
+
+
+def show(tag, a):
+    near = sorted(a['obstacles'], key=lambda o: o['distance'])[:3]
+    print(f"{a['sim_time']:6.1f} {tag} N={a['north']:.1f} E={a['east']:.1f} H={a['height']:.1f} agl={a['agl_m']} "
+          f"v=({a['velocity_north']:.1f},{a['velocity_east']:.1f},{a['velocity_up']:.1f}) "
+          f"near={[(o['bearing_deg'], o['distance'], o['rises_to']) for o in near]}", flush=True)
+
+
+def fly_leg(tag, n, e, h):
+    """Cruise to (n, e) at height h; climb if something ahead rises near our height."""
+    hh = h
+    goto(n, e, hh)
+    while True:
+        a = state(); show(tag, a)
+        if a['verdict'] or a['state'] != 'flying':
+            print('END', a['state'], a['verdict']); sys.exit(0)
+        dn, de = n - a['north'], e - a['east']
+        dist = math.hypot(dn, de)
+        if dist < 2.0:
+            return a
+        brg = math.degrees(math.atan2(de, dn)) % 360
+        for o in a['obstacles']:
+            off = abs((o['bearing_deg'] - brg + 180) % 360 - 180)
+            if off <= 45 and o['distance'] < 30 and o['rises_to'] > hh - 2.0 and hh < 20.5:
+                hh = min(20.5, o['rises_to'] + 2.5)
+                print('  ahead rises', o, '-> climb to', hh, flush=True)
+                goto(n, e, hh)
+
+
+def vertical(tag, n, e, h, done):
+    goto(n, e, h, 4.0)
+    while True:
+        a = state(); show(tag, a)
+        if a['verdict'] or a['state'] != 'flying':
+            print('END', a['state'], a['verdict']); sys.exit(0)
+        if done(a):
+            return a
+
+
+start = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+a = state()
+if a['height'] < H_CRUISE - 2.5:
+    vertical('climb0', a['north'], a['east'], H_CRUISE, lambda a: a['height'] > H_CRUISE - 2.5)
+for i, (n, e) in enumerate(STATIONS):
+    if i < start:
+        continue
+    fly_leg(f'leg{i+1}', n, e, H_CRUISE)
+    cnt = [0]
+    def inbox(a, n=n, e=e):
+        ok = abs(a['north'] - n) < 5 and abs(a['east'] - e) < 5 and 3.0 < a['height'] < 7.0
+        cnt[0] = cnt[0] + 1 if ok else 0
+        return cnt[0] >= 3
+    vertical(f'down{i+1}', n, e, H_STATION, inbox)
+    print(f'STATION {i+1} passed', flush=True)
+    vertical(f'up{i+1}', n, e, H_CRUISE, lambda a: a['height'] > H_CRUISE - 3.0)
+fly_leg('goal', GOAL[0], GOAL[1], H_CRUISE)
+vertical('goaldown', GOAL[0], GOAL[1], 3.0, lambda a: a['height'] < 4.0 and math.hypot(a['north'] - GOAL[0], a['east'] - GOAL[1]) < 1.5)
+print('land', sh('fly', 'A1', 'land'), flush=True)
+while True:
+    a = state(); show('land', a)
+    if a['verdict'] or a['state'] != 'flying' or a['arrived']:
+        print('END', a['state'], a['arrived'], a['verdict']); break

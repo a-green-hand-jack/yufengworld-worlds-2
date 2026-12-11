@@ -1,0 +1,45 @@
+import json,subprocess,numpy as np,sys,time
+W=[np.array(x) for x in json.load(open('/hutian/work/wps.json'))]
+G=[np.array([36.,-24.]),np.array([186.,3.])]
+H=4.8; DT=float(sys.argv[1]) if len(sys.argv)>1 else 0.25
+KI=float(sys.argv[2]) if len(sys.argv)>2 else 0.15
+LOG=open(sys.argv[3] if len(sys.argv)>3 else '/hutian/work/log.jsonl','a')
+VMAX=float(sys.argv[4]) if len(sys.argv)>4 else 6.0
+seg=np.array([np.linalg.norm(b-a) for a,b in zip(W,W[1:])]); cum=np.concatenate([[0],np.cumsum(seg)]); TOT=cum[-1]
+gs=[]
+def proj(p):
+    best=(1e9,0)
+    for i,(a,b) in enumerate(zip(W,W[1:])):
+        t=np.clip(np.dot(p-a,b-a)/seg[i]**2,0,1); q=a+(b-a)*t; d=np.linalg.norm(p-q)
+        if d<best[0]: best=(d,cum[i]+t*seg[i])
+    return best[1]
+def at(s):
+    s=np.clip(s,0,TOT); i=min(np.searchsorted(cum,s,side='right')-1,len(seg)-1)
+    return W[i]+(W[i+1]-W[i])*(s-cum[i])/seg[i]
+gS=[proj(g) for g in G]
+def run(*a):
+    return subprocess.run(['ht-role',*a],capture_output=True,text=True).stdout
+integ=np.zeros(2); sprev=0
+while True:
+    st=json.loads(run('aircraft')); a=st['aircraft'][0]
+    p=np.array([a['north'],a['east']]); v=np.array([a['velocity_north'],a['velocity_east']])
+    rec={k:a.get(k) for k in ['north','east','height','velocity_north','velocity_east','velocity_up','roll_deg','pitch_deg','contacts','state','arrived','battery_percent','command']}
+    rec.update(t=st['sim_time'],phase=st['phase'],verdict=st.get('verdict'),episode=st.get('episode'))
+    if st['phase']!='flying' or a['arrived'] or a['state']=='landed' and sprev>TOT-3:
+        LOG.write(json.dumps(rec)+'\n'); LOG.flush(); print('END',rec); break
+    s=proj(p); s=max(s, sprev-1); sprev=max(s,sprev)
+    dgate=min(abs(s-g) for g in gS); dend=TOT-s
+    spd=min(VMAX, 3.0+0.25*max(dgate-6,0), 0.6+0.45*dend)
+    ref=at(s); err=ref-p
+    look=at(s+max(2.5,spd*0.8))
+    dirv=look-p; dirv/=max(np.linalg.norm(dirv),1e-6)
+    integ=np.clip(integ+err*DT,-15,15)
+    vc=spd*dirv+KI*integ
+    up=np.clip(1.2*(H-a['height']),-1.5,1.5)
+    rec.update(s=round(s,2),err=list(np.round(err,2)),vc=list(np.round(vc,2)),integ=list(np.round(integ,2)))
+    LOG.write(json.dumps(rec)+'\n'); LOG.flush()
+    if dend<1.0 and np.linalg.norm(v)<0.6:
+        print(run('fly','A1','land','--step-seconds','0.5')); continue
+    out=run('fly','A1','velocity','--north',f'{vc[0]:.3f}','--east',f'{vc[1]:.3f}','--up',f'{up:.3f}','--seconds','2','--step-seconds',str(DT))
+    if 'events' in out and '"wake": true' in out: print(round(st['sim_time'],2),out[:300])
+    if int(st['sim_time']/DT)%20==0: print(rec['t'],round(s,1),np.round(p,1),round(a['height'],2),np.round(err,2),np.round(vc,2),flush=True)

@@ -1,0 +1,39 @@
+import sys, json, numpy as np, h
+uu, vv = np.meshgrid(np.arange(320), np.arange(180))
+xn = (uu-160)/160.0; yn = (vv-90)/160.0
+def points(d, a, cyaw, cpitch):
+    """world points (N,E,H) from a depth map"""
+    ok = (d>0.5)&(d<50)
+    th = np.radians(cpitch + a['pitch_deg']*np.cos(np.radians(cyaw)) - a['roll_deg']*np.sin(np.radians(cyaw)))
+    f = d; r = d*xn; dn = d*yn
+    fh = f*np.cos(th) + dn*np.sin(th); up = f*np.sin(th) - dn*np.cos(th)
+    ps = np.radians(a['heading_deg'] + cyaw)
+    N = a['north'] + fh*np.cos(ps) - r*np.sin(ps)
+    E = a['east'] + fh*np.sin(ps) + r*np.cos(ps)
+    H = a['height'] + up
+    return np.stack([N[ok],E[ok],H[ok]],1)
+def scan(yaws=(-90,-45,0,45,90), pitch=0, tag='scan'):
+    a = h.ac(); P=[]
+    for y in yaws:
+        f=f'../log/{tag}_{a["sim_time"]:.0f}_{y}.npy'
+        h.run('camera','A1','--pitch',pitch,'--yaw',y,'--depth',f,'--output',f.replace('.npy','.jpg'))
+        P.append(points(np.load(f), a, y, pitch))
+    return a, np.concatenate(P)
+def ascii(P, a, hlo=3, hhi=20, cell=2.0, half=50, thr=6):
+    sel = (P[:,2]>hlo)&(P[:,2]<hhi)
+    n0 = a['north']; e0 = a['east']
+    ni = np.floor((P[sel,0]-n0)/cell).astype(int); ei = np.floor((P[sel,1]-e0)/cell).astype(int)
+    k = int(half/cell); G = np.zeros((2*k,2*k),int)
+    m = (ni>=-k)&(ni<k)&(ei>=-k)&(ei<k)
+    np.add.at(G,(ni[m]+k, ei[m]+k),1)
+    out=[]
+    for i in range(2*k-1,-1,-1):
+        row=''.join('#' if G[i,j]>=thr*4 else ('+' if G[i,j]>=thr else '.') for j in range(2*k))
+        if i==k: row=row[:k]+'A'+row[k+1:]
+        out.append(f'{n0+i*cell-half:6.0f} '+row)
+    return '\n'.join(out)
+if __name__=='__main__':
+    hlo=float(sys.argv[1]) if len(sys.argv)>1 else 3; hhi=float(sys.argv[2]) if len(sys.argv)>2 else 20
+    a,P = scan()
+    np.save('../log/lastscan.npy',P)
+    print(h.brief(a)); print(ascii(P,a,hlo,hhi))

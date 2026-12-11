@@ -1,0 +1,81 @@
+"""Fly along a street axis centred between the canyon walls, logging status and depth."""
+import sys, json, math, pickle, argparse
+sys.path.insert(0, '/hutian/repo/tools')
+import numpy as np
+import fl
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--heading', type=float, required=True)   # 0 north, 90 east
+ap.add_argument('--dist', type=float, required=True)
+ap.add_argument('--speed', type=float, default=5.0)
+ap.add_argument('--height', type=float, default=7.0)
+ap.add_argument('--out', required=True)
+ap.add_argument('--stop', type=float, default=10.0)
+args = ap.parse_args()
+
+hd = math.radians(args.heading)
+fwd = np.array([math.cos(hd), math.sin(hd)])      # (north, east)
+rgt = np.array([-math.sin(hd), math.cos(hd)])
+log = []
+
+
+def walls(d):
+    """lateral distance to left and right walls from the horizon band of a forward depth map"""
+    band = d[70:100]
+    u = (np.arange(320) - 160) / 160.0
+    out = []
+    for cols in (slice(0, 70), slice(250, 320)):
+        z = band[:, cols]
+        x = z * u[cols][None, :]
+        ok = (z > 0.5) & (z < 35)
+        out.append(float(np.median(x[ok])) if ok.sum() > 200 else None)
+    return out
+
+
+fl.gimbal(pitch=0, yaw=0)
+fl.cmd('turn', heading_deg=args.heading, yaw_rate=60)
+for i in range(16):
+    fl.step(0.5); s, a = fl.status()
+    if a['command']['status'] != 'running':
+        break
+s, a = fl.status()
+p0 = np.array([a['north'], a['east']])
+t_depth = -1
+lat = 0.0
+while True:
+    s, a = fl.status()
+    p = np.array([a['north'], a['east']])
+    along = float((p - p0) @ fwd)
+    rec = {'t': s['sim_time'], 'a': a, 'along': along}
+    if s['sim_time'] - t_depth >= 0.79:
+        d = fl.depth(); t_depth = s['sim_time']
+        rec['depth'] = d.copy()
+        l, r = walls(d)
+        rec['walls'] = (l, r)
+        if l is not None and r is not None:
+            lat = max(-1.5, min(1.5, 0.6 * (l + r) / 2))
+        else:
+            lat = 0.0
+        ctr = d[60:120, 130:190]
+        ok = ctr > 0.5
+        ahead = float(np.percentile(ctr[ok], 5)) if ok.sum() > 50 else 99.0
+        rec['ahead'] = ahead
+        print('%.1f N%.1f E%.1f H%.1f hd%.0f along%.1f walls %s ahead %.1f up %s dn %s' % (
+            s['sim_time'], a['north'], a['east'], a['height'], a['heading_deg'], along, (l, r), ahead,
+            a['clearance_up_m'], a['clearance_down_m']), flush=True)
+    log.append(rec)
+    if along >= args.dist or rec.get('ahead', 99) < args.stop or s['phase'] != 'flying':
+        break
+    v = fwd * args.speed + rgt * lat
+    up = max(-1.5, min(1.5, 0.8 * (args.height - a['height'])))
+    fl.cmd('velocity', north=float(v[0]), east=float(v[1]), up=up, seconds=1.5)
+    r = fl.step(0.4)
+    if r['events']:
+        print('EVENTS', r['events'], flush=True)
+        rec['events'] = r['events']
+fl.cmd('hover')
+r = fl.step(2.0)
+print('end', r)
+s, a = fl.status()
+print(json.dumps({k: a[k] for k in ('north', 'east', 'height', 'heading_deg', 'battery_percent')}), s['sim_time'], s['phase'])
+pickle.dump(log, open(args.out, 'wb'))

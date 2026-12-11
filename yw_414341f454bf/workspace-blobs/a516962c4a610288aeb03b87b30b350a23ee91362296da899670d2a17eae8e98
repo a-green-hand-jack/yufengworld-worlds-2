@@ -1,0 +1,22 @@
+import numpy as np, json, subprocess, sys
+from map import rays, show
+def state():
+    d=json.loads(subprocess.run(['ht-role','aircraft'],capture_output=True,text=True).stdout)
+    return {a['aircraft']:a for a in d['aircraft']}
+def scan(name,bearings,pitch=5):
+    a=state()[name]
+    pose=(a['north'],a['east'],a['height'],a['heading_deg'],a['pitch_deg'],a['roll_deg'])
+    Ps=[]
+    for b in bearings:
+        y=(b-a['heading_deg']+180)%360-180
+        if abs(y)>90: continue
+        f=f'/tmp/v/s_{name}_{int(b)}'
+        subprocess.run(['ht-role','camera',name,'--pitch',str(pitch),'--yaw',str(round(y,1)),'--depth',f+'.npy','--output',f+'.jpg'],capture_output=True)
+        Ps.append(rays(pose,y,pitch,np.load(f+'.npy')))
+    return pose,np.concatenate(Ps)
+if __name__=='__main__':
+    name=sys.argv[1]; bs=[float(x) for x in sys.argv[2].split(',')]
+    n0,n1,e0,e1=[float(x) for x in sys.argv[3].split(',')]
+    pose,P=scan(name,bs)
+    print(name,'pose',pose)
+    for lo,hi in [(7,11),(13,17)]: show(P,n0,n1,e0,e1,lo,hi,me=pose[:2])

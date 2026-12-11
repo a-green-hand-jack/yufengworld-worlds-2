@@ -1,0 +1,66 @@
+"""Closed-loop lookahead guidance for A1 along the street route (lockstep clock).
+
+Each cycle: project the position on the current leg, send `goto` to a point L metres
+ahead on the leg line (cross-track error decays with distance constant ~L), advance DT.
+Legs are switched R metres before a corner; the last leg ends with goto + land.
+"""
+import sys, math, json, fl
+
+H = 4.8                      # gate centre height; skybridges start at 9.2
+ROUTE = [(0.0, -66.0), (0.0, -22.0), (110.0, -22.0), (110.0, 22.0), (165.0, 22.0), (165.0, 66.0), (215.0, 66.0)]
+SPEED = [5.0] * 6            # episode 1 at 6 m/s showed speed samples up to 8.1 (limit 8.5)
+L, R, DT = 15.0, 5.0, 0.5    # R: episode 1 (R=8 at 6 m/s) stopped 1.5-2 m short of the next centreline
+K, KMAX = 2.0, 3.0           # lateral over-aim: episode 1 closed cross-track error ~3x slower than V*xte/L
+PARAMS = {'MPC_THR_HOVER': 0.4545, 'MPC_XY_VEL_MAX': 7.5, 'MPC_XY_VEL_I_ACC': 1.0, 'MPC_XY_P': 1.2}
+GATES = {'G1': (82.0, -22.0), 'G2': (138.0, 22.0)}
+
+def run(first_leg=0, takeoff=True):
+    p = fl._run(['params', 'A1'] + sum((['--set', '%s=%s' % kv] for kv in PARAMS.items()), []))
+    fl.log('params', {'params': p.get('params')}); print({k: p['params'][k] for k in PARAMS})
+    x = fl.state()
+    if takeoff and x['state'] == 'landed':
+        fl.fly('takeoff', height=H)
+        while True:
+            r = fl.step(DT); x = fl.state(); print(fl.brief(x))
+            if any('finished takeoff' in e.get('text', '') for e in r.get('events', [])) or x['phase'] != 'flying':
+                break
+    maxv = 0.0; maxxte = [0.0] * (len(ROUTE) - 1); gate_xte = {}
+    i = first_leg; last = None
+    while i < len(ROUTE) - 1:
+        a, b = ROUTE[i], ROUTE[i + 1]
+        ln = math.hypot(b[0] - a[0], b[1] - a[1]); u = ((b[0] - a[0]) / ln, (b[1] - a[1]) / ln)
+        s = (x['north'] - a[0]) * u[0] + (x['east'] - a[1]) * u[1]
+        xte = -(x['north'] - a[0]) * u[1] + (x['east'] - a[1]) * u[0]
+        final = i == len(ROUTE) - 2
+        if not final and ln - s < R:
+            i += 1; continue
+        maxxte[i] = max(maxxte[i], abs(xte))
+        for g, p in GATES.items():   # cross-track error at the sample closest to each gate plane
+            d = math.hypot(x['north'] - p[0], x['east'] - p[1])
+            if d < gate_xte.get(g, (9e9,))[0]:
+                gate_xte[g] = (round(d, 2), x['north'], x['east'], x['height'])
+        st = min(s + L, ln)
+        off = max(-KMAX, min(KMAX, -K * xte))   # aim across the line, towards the side opposite the error
+        tgt = (round(a[0] + st * u[0] - off * u[1], 2), round(a[1] + st * u[1] + off * u[0], 2))
+        if tgt != last:
+            fl.fly('goto', north=tgt[0], east=tgt[1], height=H, speed=SPEED[i]); last = tgt
+        r = fl.step(DT); x = fl.state()
+        v = math.hypot(x['velocity_north'], x['velocity_east']); maxv = max(maxv, v)
+        print(fl.brief(x), 'leg', i, 'xte %.2f' % xte, r.get('events') or '')
+        if x['phase'] != 'flying':
+            break
+        if final and ln - s < 0.6 and v < 0.5:
+            break
+    if x['phase'] == 'flying':
+        fl.fly('land')
+        for _ in range(60):
+            r = fl.step(DT); x = fl.state(); print(fl.brief(x), 'land', r.get('events') or '')
+            if x['phase'] != 'flying' or x['state'] == 'landed' or x.get('arrived'):
+                break
+    summary = {'max_speed_sample': round(maxv, 2), 'max_xte_per_leg': [round(m, 2) for m in maxxte], 'gate_closest': gate_xte,
+               'end': {k: x.get(k) for k in ('sim_time', 'north', 'east', 'height', 'state', 'arrived', 'phase', 'verdict', 'distance_to_goal', 'battery_percent')}}
+    print(json.dumps(summary)); fl.log('summary', summary)
+    return x
+
+if __name__ == '__main__':
+    run(first_leg=int(sys.argv[1]) if len(sys.argv) > 1 else 0)

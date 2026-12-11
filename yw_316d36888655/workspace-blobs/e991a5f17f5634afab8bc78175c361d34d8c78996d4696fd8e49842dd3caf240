@@ -1,0 +1,1 @@
+{"gates": [{"k": 0, "c": [34.1, 26.7], "n": [0.785, 0.62], "width": 5.3, "hc": 4.5, "hlo": 2.5, "hhi": 6.5, "good": true, "npts": 13628, "passed": true}, {"k": 1, "c": [248.0, 3.16], "n": [0.954, -0.3], "width": 3.16, "hc": 5.0, "hlo": 3.83, "hhi": 6.17, "good": false, "npts": 9, "passed": false}]}

@@ -1,0 +1,23 @@
+import json, subprocess, sys, time
+def run(*a):
+    r = subprocess.run(['ht-role', *map(str, a)], capture_output=True, text=True)
+    out = r.stdout.strip() or r.stderr.strip()
+    try:
+        return json.loads(out)
+    except Exception:
+        return {'raw': out}
+def ac():
+    d = run('aircraft')
+    a = d['aircraft'][0]
+    a['sim_time'] = d.get('sim_time'); a['phase'] = d.get('phase'); a['verdict'] = d.get('verdict')
+    return a
+def fly(action, *a, step=None):
+    args = ['fly', 'A1', action, *a]
+    if step is not None:
+        args += ['--step-seconds', step]
+    return run(*args)
+def step(s):
+    return run('step', '--seconds', s)
+def brief(a):
+    keys = ['sim_time','north','east','height','agl_m','heading_deg','velocity_north','velocity_east','velocity_up','distance_to_goal','goal','state','clearance_up_m','clearance_down_m','battery_percent']
+    return {k: a.get(k) for k in keys}

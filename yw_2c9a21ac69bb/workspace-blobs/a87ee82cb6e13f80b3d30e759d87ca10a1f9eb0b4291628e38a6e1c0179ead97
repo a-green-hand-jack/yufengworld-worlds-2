@@ -1,0 +1,11 @@
+import json,subprocess,sys
+def sh(*a):
+    r=subprocess.run(['ht-role',*a],capture_output=True,text=True)
+    try: return json.loads(r.stdout)
+    except Exception: return {'err':r.stdout+r.stderr}
+def ac(): return sh('aircraft')['aircraft'][0]
+def vel(n,e,u,s=1.0):
+    return sh('fly','A1','velocity','--north',str(n),'--east',str(e),'--up',str(u),'--seconds',str(s),'--step-seconds',str(s))
+def line(a):
+    return 't? N%.1f E%.1f h%.1f v(%.1f,%.1f,%.1f) goal(%.1f,%.1f) d%.1f up%s dn%s %s'%(a['north'],a['east'],a['height'],a['velocity_north'],a['velocity_east'],a['velocity_up'],a['goal'][0],a['goal'][1],a['distance_to_goal'],a['clearance_up_m'],a['clearance_down_m'],a['state'])
+def near(a,r=25): return [(o['bearing_deg'],o['distance'],o['rises_to']) for o in a['obstacles'] if o['distance']<r]

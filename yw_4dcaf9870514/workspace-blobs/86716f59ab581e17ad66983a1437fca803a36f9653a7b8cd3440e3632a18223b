@@ -1,0 +1,15 @@
+import air, time, json, sys
+def run(cmds, dur, tag):
+    """cmds: list of (sim_delay_from_start, action, kwargs). Logs status each new sim tick for dur sim seconds."""
+    a = air.ac(); t0 = a['sim_time']; i = 0; last = None; rows = []
+    f = open(f'/hutian/repo/fc/logs/{tag}.jsonl', 'w')
+    while True:
+        a = air.ac(); t = a['sim_time']
+        while i < len(cmds) and t - t0 >= cmds[i][0]:
+            r = air.cmd(cmds[i][1], **cmds[i][2]); print('CMD', cmds[i], r, flush=True); i += 1
+        if t != last:
+            last = t; f.write(json.dumps(a) + '\n'); f.flush()
+            print(t, a['state'], 'N%.2f E%.2f H%.2f' % (a['north'], a['east'], a['height']), 'v %.2f %.2f %.2f' % (a['velocity_north'], a['velocity_east'], a['velocity_up']), 'rp %.1f %.1f hd %.1f' % (a['roll_deg'], a['pitch_deg'], a['heading_deg']), (a.get('command') or {}).get('status'), flush=True)
+        if t - t0 > dur or a['phase'] != 'flying': break
+        time.sleep(0.1)
+    return rows

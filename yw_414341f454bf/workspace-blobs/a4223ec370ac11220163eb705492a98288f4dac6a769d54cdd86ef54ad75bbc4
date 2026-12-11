@@ -1,0 +1,46 @@
+#!/usr/bin/env python3
+"""Step the lockstep clock for tower-north and log what the station holds.
+
+Each iteration submits one `ht-role step`, reads `ht-role tracks`, appends both
+to record/tracks.jsonl and prints one compact line.  It stops (so the controller
+can speak) when the flight reports an event, a verdict, a track appears or is
+lost, or two tracked aircraft are close.
+"""
+import json, subprocess, sys, itertools, math
+
+LOG = "/hutian/repo/record/tracks.jsonl"
+steps = int(sys.argv[1]) if len(sys.argv) > 1 else 8
+seconds = sys.argv[2] if len(sys.argv) > 2 else "2"
+
+
+def call(*a):
+    p = subprocess.run(["ht-role", *a], capture_output=True, text=True)
+    try:
+        return json.loads(p.stdout)
+    except Exception:
+        return {"raw": p.stdout[-500:], "err": p.stderr[-500:]}
+
+
+def names(tr):
+    out = {}
+    for st, lst in (tr.get("stations") or {}).items():
+        for t in lst:
+            out[t.get("name") or t.get("aircraft") or t.get("id") or json.dumps(t)[:20]] = t
+    return out
+
+
+prev = None
+for i in range(steps):
+    s = call("step", "--seconds", seconds)
+    tr = call("tracks")
+    with open(LOG, "a") as f:
+        f.write(json.dumps({"step": s, "tracks": tr}) + "\n")
+    cur = names(tr)
+    print("t=%s waiting=%s events=%s tracks=%s" % (s.get("sim_time"), s.get("waiting_for"), s.get("events"), json.dumps(tr.get("stations"))), flush=True)
+    stop = bool(s.get("events")) or tr.get("verdict") or s.get("phase") != "flying" or "raw" in s
+    if prev is not None and set(cur) != set(prev):
+        stop = True
+    prev = cur
+    if stop:
+        print("STOP")
+        break

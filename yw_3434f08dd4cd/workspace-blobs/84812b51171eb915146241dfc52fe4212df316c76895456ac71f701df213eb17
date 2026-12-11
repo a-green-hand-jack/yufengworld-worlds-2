@@ -1,0 +1,13 @@
+import sys, time, json
+from api import status
+out = open(sys.argv[1], 'a')
+while True:
+    try:
+        s = status()
+        s['wall'] = time.time()
+        out.write(json.dumps(s) + '\n'); out.flush()
+        if s.get('phase') not in ('flying',) and s.get('verdict'):
+            pass
+    except Exception as e:
+        out.write(json.dumps({'err': str(e)}) + '\n')
+    time.sleep(0.2)

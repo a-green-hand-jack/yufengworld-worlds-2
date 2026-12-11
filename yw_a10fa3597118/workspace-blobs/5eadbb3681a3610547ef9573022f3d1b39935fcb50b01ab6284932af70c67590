@@ -1,0 +1,39 @@
+# Track the moving deck goal with velocity commands and descend onto it.
+import json, subprocess, sys, math
+LOG = open('/tmp/land.jsonl', 'a')
+def sh(*a): return subprocess.run(['ht-role', *a], capture_output=True, text=True).stdout
+def st():
+    a = json.loads(sh('aircraft')); s = a['aircraft'][0]; s['t'] = a['sim_time']; s['phase'] = a['phase']
+    LOG.write(json.dumps({k: s[k] for k in ('t','north','east','height','velocity_north','velocity_east','velocity_up','goal','phase','state','arrived')}) + '\n'); LOG.flush()
+    return s
+DT = 0.4
+prev = st(); gv = (0.0, 0.0)
+for i in range(200):
+    s = prev
+    gn, ge = s['goal']; en, ee = gn - s['north'], ge - s['east']; d = math.hypot(en, ee)
+    k = 0.8
+    vn = gv[0] + k * en; ve = gv[1] + k * ee
+    sp = math.hypot(vn, ve)
+    if sp > 4: vn, ve = vn * 4 / sp, ve * 4 / sp
+    h = s['height']
+    rv = math.hypot(s['velocity_north'] - gv[0], s['velocity_east'] - gv[1])
+    if h <= 1.1 and d < 0.8:
+        sh('fly', 'A1', 'land'); print('LAND at t=%.1f d=%.2f h=%.2f rv=%.2f' % (s['t'], d, h, rv), flush=True)
+        for j in range(30):
+            sh('step', '--seconds', '0.5'); s2 = st()
+            print('t=%.1f h=%.2f st=%s arr=%s ph=%s goal=%s pos=(%.2f,%.2f)' % (s2['t'], s2['height'], s2['state'], s2['arrived'], s2['phase'], s2['goal'], s2['north'], s2['east']), flush=True)
+            if s2['phase'] != 'flying' or s2['arrived'] or s2['state'] in ('landed', 'crashed'): break
+        break
+    if d > 2.0: up = 0.5 * (3.0 - h)
+    elif d > 0.7 or rv > 0.5: up = 0.6 * (2.0 - h)
+    else: up = -0.6
+    sh('fly', 'A1', 'velocity', '--north', '%.2f' % vn, '--east', '%.2f' % ve, '--up', '%.2f' % up, '--seconds', '2')
+    sh('step', '--seconds', str(DT))
+    s2 = st()
+    dt = s2['t'] - s['t']
+    if dt > 0:
+        g = ((s2['goal'][0] - gn) / dt, (s2['goal'][1] - ge) / dt)
+        gv = (0.6 * gv[0] + 0.4 * g[0], 0.6 * gv[1] + 0.4 * g[1])
+    print('t=%.1f d=%.2f h=%.2f v=(%.2f,%.2f,%.2f) gv=(%.2f,%.2f) st=%s arr=%s ph=%s' % (s2['t'], d, s2['height'], s2['velocity_north'], s2['velocity_east'], s2['velocity_up'], gv[0], gv[1], s2['state'], s2['arrived'], s2['phase']), flush=True)
+    if s2['phase'] != 'flying' or s2['arrived'] or s2['state'] in ('landed', 'crashed'): break
+    prev = s2

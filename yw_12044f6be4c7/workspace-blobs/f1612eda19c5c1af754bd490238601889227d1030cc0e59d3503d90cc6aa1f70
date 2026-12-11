@@ -1,0 +1,45 @@
+import json, subprocess, time
+import numpy as np
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)]))
+
+
+def move(north, east):
+    role('fly', 'A1', 'goto', '--north', north, '--east', east, '--height', 3, '--speed', 5.5)
+    while True:
+        state = role('aircraft')['aircraft'][0]
+        if np.hypot(state['north']-north, state['east']-east) < 0.9:
+            return
+        time.sleep(.18)
+
+
+for gate in range(2, 5):
+    role('fly', 'A1', 'turn', '--heading', 0, '--yaw-rate', 150)
+    time.sleep(.8)
+    points = []
+    for yaw in [-60, 0, 60]:
+        role('camera', 'A1', '--yaw', yaw, '--pitch', 0, '--depth', '/tmp/frame.npy')
+        state = role('aircraft')['aircraft'][0]
+        depth = np.nanmedian(np.where((frame := np.load('/tmp/frame.npy')[145:185]) > 0, frame, np.nan), axis=0)
+        angle = np.deg2rad(state['heading_deg'] + yaw)
+        lateral = (np.arange(640)-320)/320*depth
+        points.extend(zip(state['north']+.25+depth*np.cos(angle)-lateral*np.sin(angle), state['east']+depth*np.sin(angle)+lateral*np.cos(angle)))
+    north, east = np.array(points).T
+    valid = (north>state['north']+2)&(north<state['north']+20)&(abs(east)<10.4)
+    bins = np.arange(state['north']+2,state['north']+21,.5)
+    counts = np.histogram(north[valid], bins)[0]
+    wall = bins[np.argmax(counts)]+.25
+    edges = np.arange(-11,11.2,.4)
+    occupied = np.histogram(east[abs(north-wall)<1.2],edges)[0]>0
+    runs = np.flatnonzero(np.diff(np.r_[False,~occupied,False])).reshape(-1,2)
+    left,right = max(runs,key=lambda pair: pair[1]-pair[0])
+    center = (edges[left]+edges[right])/2
+    print(gate, wall, center, edges[left], edges[right],flush=True)
+    with open('flight-log.txt','a') as log:
+        print('gate',gate,'estimated wall, opening:',wall,edges[left],edges[right],file=log)
+    move(wall-3,center)
+    move(wall+3,center)
+move(56,-1.5)
+role('fly','A1','land')

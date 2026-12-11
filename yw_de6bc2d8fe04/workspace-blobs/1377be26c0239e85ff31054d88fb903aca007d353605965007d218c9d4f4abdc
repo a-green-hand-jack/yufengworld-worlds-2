@@ -1,0 +1,51 @@
+"""Depth camera and lidar sector geometry for A1 (body-fixed gimbal camera)."""
+import math
+
+import numpy as np
+
+FX = FY = 160.0
+CX, CY = 160.0, 90.0
+MOUNT = (0.25, 0.0, -0.05)   # forward, right, up in the body frame
+DEPTH_MAX = 30.0
+
+
+def body_axes(heading_deg, pitch_deg, roll_deg):
+    """Body forward, right, up as world (north, east, up) vectors.
+
+    Heading clockwise from north, pitch + nose up, roll + right wing down.
+    """
+    psi, th, ph = (math.radians(x) for x in (heading_deg, pitch_deg, roll_deg))
+    f = np.array([math.cos(psi), math.sin(psi), 0.0])
+    r = np.array([-math.sin(psi), math.cos(psi), 0.0])
+    u = np.array([0.0, 0.0, 1.0])
+    f1 = f * math.cos(th) + u * math.sin(th)
+    u1 = -f * math.sin(th) + u * math.cos(th)
+    r2 = r * math.cos(ph) - u1 * math.sin(ph)
+    u2 = r * math.sin(ph) + u1 * math.cos(ph)
+    return f1, r2, u2
+
+
+def depth_to_world(depth, pose, cam_pitch_deg, cam_yaw_deg, stride=(3, 2)):
+    """World points of a Z-depth image.
+
+    pose: dict with north, east, height, heading_deg, pitch_deg, roll_deg.
+    Returns (hits Nx3 world points, dirs Mx3 unit rays that returned nothing).
+    """
+    f, r, u = body_axes(pose['heading_deg'], pose['pitch_deg'], pose['roll_deg'])
+    p, g = math.radians(cam_pitch_deg), math.radians(cam_yaw_deg)
+    cf = f * (math.cos(p) * math.cos(g)) + r * (math.cos(p) * math.sin(g)) + u * math.sin(p)
+    cr = -f * math.sin(g) + r * math.cos(g)
+    cu = f * (-math.sin(p) * math.cos(g)) + r * (-math.sin(p) * math.sin(g)) + u * math.cos(p)
+    origin = (np.array([pose['north'], pose['east'], pose['height']])
+              + f * MOUNT[0] + r * MOUNT[1] + u * MOUNT[2])
+    rows = np.arange(0, depth.shape[0], stride[0])
+    cols = np.arange(0, depth.shape[1], stride[1])
+    z = depth[np.ix_(rows, cols)]
+    x = (cols[None, :] + 0.5 - CX) / FX
+    y = (rows[:, None] + 0.5 - CY) / FY
+    ray = (cf[None, None, :] + x[..., None] * cr[None, None, :] - y[..., None] * cu[None, None, :])
+    valid = z > 0.05
+    hits = origin[None, :] + ray[valid] * z[valid][:, None]
+    empty = ray[~valid]
+    empty = empty / np.linalg.norm(empty, axis=1, keepdims=True)
+    return origin, hits, empty

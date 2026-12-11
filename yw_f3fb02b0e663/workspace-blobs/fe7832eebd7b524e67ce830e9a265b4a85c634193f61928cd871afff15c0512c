@@ -1,0 +1,18 @@
+import air, mapper, numpy as np, time, sys
+s, a = air.status()
+t = time.time()
+sw = []
+for gy in (-90, 0, 90):
+    air.gimbal(pitch=0, yaw=gy)
+    d, h = air.depth(); sw.append((d.copy(), 0, gy))
+print('sweep', time.time() - t)
+band = (max(1.0, a['agl_m'] - 1.3), a['agl_m'] + 1.3)
+t = time.time()
+b, r, obs, cnt = mapper.polar_scan(sw, a, band)
+g = mapper.Grid()
+g.integrate_scan(a['north'], a['east'], b[obs], r[obs], np.full(obs.sum(), 18.0))
+print('map', time.time() - t)
+np.set_printoptions(linewidth=250, precision=0, suppress=True)
+print(np.where(np.isfinite(r), r, 0)[::2])
+print(a['obstacles'])
+mapper.render(g, '/tmp/map.png', pos=(a['north'], a['east']), window=(-40, 60, -50, 50), scale=3)

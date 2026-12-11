@@ -1,0 +1,24 @@
+import sys,json,subprocess,time
+from look import analyse
+import st_lib
+n=int(sys.argv[1]); dt=float(sys.argv[2]) if len(sys.argv)>2 else 2.0
+seen=st_lib.load_seen()
+for i in range(n):
+    r=subprocess.run(['ht-role','step','--seconds',str(dt)],capture_output=True,text=True)
+    try: ev=json.loads(r.stdout)
+    except Exception: print('STEP?',r.stdout,r.stderr); break
+    stop=False
+    if ev.get('events'): print('EVENTS',json.dumps(ev['events'])); stop=True
+    d=st_lib.status()
+    for a in d['aircraft']:
+        if a['state']=='flying':
+            o,_=analyse(a['aircraft'])
+            print('   look',a['aircraft'],json.dumps(o))
+            if o['tube_min'] is not None and o['tube_min']<30: stop=True
+            if (o['wallL'] is not None and o['wallL']>-3.0) or (o['wallR'] is not None and o['wallR']<3.0): stop=True
+        if a['contacts']: stop=True
+        if a['battery_percent']<20.4: stop=True
+    new=st_lib.radio(seen)
+    if new: stop=True
+    if d['phase']!='flying' or d['verdict']: stop=True
+    if stop: break

@@ -1,0 +1,27 @@
+#!/usr/bin/env python3
+"""Cross-section seen by NAME's last depth frame: occupancy in (height, cross-track) for along-track slabs."""
+import sys, json, subprocess
+import numpy as np
+sys.path.insert(0, "/hutian/repo/tools")
+from st import state
+from depth import points
+
+name, tag = sys.argv[1], sys.argv[2]
+axis = sys.argv[3] if len(sys.argv) > 3 else "n"      # slab along north or east
+slabs = [float(x) for x in sys.argv[4:]] or None
+a = [x for x in state()["aircraft"] if x["aircraft"] == name][0]
+d = np.load("/tmp/cam/%s_%s.npy" % (name, tag))
+n, e, h, ok = points(d, a)
+al, cr = (n, e) if axis == "n" else (e, n)
+a0, c0 = (a["north"], a["east"]) if axis == "n" else (a["east"], a["north"])
+if slabs is None:
+    slabs = list(np.arange(a0 + 10, a0 + 51, 10))
+for s0, s1 in zip(slabs[:-1], slabs[1:]):
+    m = ok & (al >= min(s0, s1)) & (al < max(s0, s1))
+    print("slab %s %.0f..%.0f  (%d pts) cross-track columns centred %.0f, 1 m each; rows = height" % (axis, s0, s1, m.sum(), c0))
+    for hh in range(21, -1, -1):
+        row = ""
+        for cc in range(-12, 13):
+            k = (m & (h >= hh) & (h < hh + 1) & (cr >= c0 + cc - 0.5) & (cr < c0 + cc + 0.5)).sum()
+            row += "#" if k > 8 else ("+" if k > 1 else ".")
+        print("%2d %s" % (hh, row))

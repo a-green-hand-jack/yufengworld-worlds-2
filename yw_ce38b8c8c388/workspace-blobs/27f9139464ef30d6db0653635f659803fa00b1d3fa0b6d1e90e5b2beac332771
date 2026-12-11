@@ -1,0 +1,62 @@
+"""Thin client for the airspace member routes, plus depth -> world points."""
+import json, os, subprocess, urllib.request, urllib.error
+import numpy as np
+
+_URL = None
+
+
+def url():
+    global _URL
+    if _URL is None:
+        _URL = subprocess.check_output(['ht-resource', 'url', 'airspace'], text=True).strip().rstrip('/')
+    return _URL
+
+
+def ask(path, body=None, raw=False, timeout=600):
+    req = urllib.request.Request(url() + path, data=None if body is None else json.dumps(body).encode(),
+                                 headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''),
+                                          'Content-Type': 'application/json'})
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+    try:
+        with opener.open(req, timeout=timeout) as ans:
+            data = ans.read()
+            return (data, dict(ans.headers)) if raw else json.loads(data)
+    except urllib.error.HTTPError as err:
+        raise RuntimeError(f'{path}: {err.code} {err.read()[:300]!r}') from None
+
+
+def status():
+    found = ask('/member/status')
+    return found, {a['aircraft']: a for a in found['aircraft']}
+
+
+def command(name, action, **kw):
+    return ask('/member/command', dict(aircraft=name, action=action, **kw))
+
+
+def step(seconds):
+    return ask('/member/step', {'seconds': seconds})
+
+
+def depth(name):
+    raw, headers = ask(f'/member/camera/{name}.depth', raw=True)
+    h = {k.lower(): v for k, v in headers.items()}
+    w, hh = int(h['x-depth-width']), int(h['x-depth-height'])
+    return np.frombuffer(raw, dtype='<f4').reshape(hh, w), float(h.get('x-sim-time', 'nan'))
+
+
+def depth_points(d, ac, f=160.0, cx=160.0, cy=90.0, stride=4, zmax=48.0):
+    """World points (north, east, height) of a depth map, camera level with the airframe yaw."""
+    pitch = np.radians(ac.get('camera_pitch_deg', -10.0))
+    yaw = np.radians(ac['heading_deg'] + ac.get('camera_yaw_deg', 0.0))
+    v, u = np.mgrid[0:d.shape[0]:stride, 0:d.shape[1]:stride]
+    z = d[::stride, ::stride]
+    ok = (z > 0.3) & (z < zmax)
+    z, u, v = z[ok], u[ok], v[ok]
+    right = (u - cx) / f * z
+    down = (v - cy) / f * z
+    fwd = z * np.cos(pitch) + down * np.sin(pitch)     # pitch<0 looks down
+    up = z * np.sin(pitch) - down * np.cos(pitch)
+    north = ac['north'] + fwd * np.cos(yaw) - right * np.sin(yaw)
+    east = ac['east'] + fwd * np.sin(yaw) + right * np.cos(yaw)
+    return np.stack([north, east, ac['height'] + up], axis=1)

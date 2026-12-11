@@ -1,0 +1,16 @@
+import json, subprocess, sys, time, math
+def sh(*a): return subprocess.run(a, capture_output=True, text=True).stdout
+def state(): return json.loads(sh("ht-role","aircraft"))["aircraft"][0]
+tn,te,spd=float(sys.argv[1]),float(sys.argv[2]),sys.argv[3]
+sh("ht-role","fly","A1","goto","--north",str(tn),"--east",str(te),"--height","3","--speed",spd)
+while True:
+    s=state()
+    if s["state"]!="flying" or s["contacts"]: print("stop",s["state"]); break
+    n,e=s["north"],s["east"]
+    brg=math.degrees(math.atan2(te-e,tn-n))%360
+    thr=[(o["bearing_deg"],o["distance"]) for o in s["obstacles"] if o["distance"]<7 and min(abs(o["bearing_deg"]-brg),360-abs(o["bearing_deg"]-brg))<=20]
+    print(round(n,1),round(e,1),round(s["height"],1),"brg",round(brg),thr,flush=True)
+    if thr:
+        sh("ht-role","fly","A1","hover"); print("HOVER"); break
+    if math.hypot(tn-n,te-e)<2: print("arrived"); break
+    time.sleep(0.7)

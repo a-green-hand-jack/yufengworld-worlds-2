@@ -1,0 +1,28 @@
+"""Print compact status and save current depth frames."""
+import sys, json, numpy as np, lib
+np.set_printoptions(linewidth=250, suppress=True)
+KEYS = ('north', 'east', 'height', 'agl_m', 'heading_deg', 'velocity_north', 'velocity_east', 'velocity_up',
+        'battery_percent', 'state', 'camera_pitch_deg', 'camera_yaw_deg', 'clearance_up_m', 'clearance_down_m', 'distance_to_goal')
+
+
+def show(verbose=True, grid=True):
+    st, ac = lib.status()
+    print('t', st['sim_time'], 'phase', st['phase'], 'verdict', st['verdict'])
+    out = {}
+    for n, a in ac.items():
+        print(n, {k: a.get(k) for k in KEYS}, 'cmd', json.dumps(a.get('command'))[:160])
+        if verbose:
+            print('  obst', [(o['bearing_deg'], o['distance'], o['rises_to']) for o in a['obstacles']])
+            print('  contacts', a['contacts'])
+        d, t = lib.depth(n)
+        out[n] = (a, d, t)
+        if grid:
+            print('  depth t', t); print(np.round(d[::15, ::16], 0).astype(int))
+    return st, out
+
+
+if __name__ == '__main__':
+    st, out = show()
+    if len(sys.argv) > 1:
+        np.savez_compressed(sys.argv[1], **{n: v[1] for n, v in out.items()},
+                            meta=json.dumps({n: v[0] for n, v in out.items()}))

@@ -1,0 +1,24 @@
+"""go.py SECONDS -- fly-args... : issue a command (optional) and step, printing compact telemetry."""
+import json, subprocess, sys
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True).stdout
+def brief():
+    st = json.loads(sh('ht-role', 'aircraft')); a = st['aircraft'][0]
+    return (f"t={st['sim_time']:.2f} N={a['north']:.2f} E={a['east']:.2f} H={a['height']:.2f} hdg={a['heading_deg']:.0f} "
+            f"v=({a['velocity_north']:.1f},{a['velocity_east']:.1f},{a['velocity_up']:.1f}) rp=({a['roll_deg']:.0f},{a['pitch_deg']:.0f}) "
+            f"{a['state']} cmd={a['command']} dgoal={a['distance_to_goal']} verdict={st['verdict']}")
+if __name__ == '__main__':
+    secs = float(sys.argv[1]); args = sys.argv[2:]
+    if args:
+        r = sh('ht-role', 'fly', 'R1', *args)
+        print(r[:300].strip())
+    dt = float(__import__('os').environ.get('DT', '1.0'))
+    t = 0.0
+    while t < secs - 1e-6:
+        r = sh('ht-role', 'step', '--seconds', str(min(dt, secs - t)))
+        try:
+            j = json.loads(r); ev = [e['text'] for e in j.get('events', [])]
+        except Exception:
+            ev = [r[:200]]
+        t += dt
+        print(brief(), ev if ev else '')

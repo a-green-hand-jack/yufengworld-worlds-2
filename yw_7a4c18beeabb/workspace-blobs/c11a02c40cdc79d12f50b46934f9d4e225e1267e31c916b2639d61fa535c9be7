@@ -1,0 +1,81 @@
+#!/usr/bin/env python3
+"""tower-north lockstep monitor: step the clock, log every radar track, flag close pairs.
+
+usage: monitor.py LOG.jsonl [--seconds S] [--max-steps N] [--alert-m D]
+Each line of LOG is {"step": <ht-role step answer>, "tracks": <ht-role tracks answer>}.
+Stops at the verdict, when the phase leaves "flying", or after N steps.
+"""
+import argparse
+import itertools
+import json
+import math
+import subprocess
+import sys
+
+
+def call(*args):
+    p = subprocess.run(["ht-role", *args], capture_output=True, text=True)
+    out = p.stdout.strip()
+    try:
+        return json.loads(out)
+    except ValueError:
+        return {"raw": out, "stderr": p.stderr.strip(), "returncode": p.returncode}
+
+
+def aircraft(tracks):
+    """Flatten the stations' tracks to {name: track}, whatever the list holds."""
+    seen = {}
+    for station in (tracks.get("stations") or {}).values():
+        for t in station or []:
+            name = t.get("aircraft") or t.get("id") or t.get("name") or t.get("callsign")
+            if name is not None:
+                seen[str(name)] = t
+    return seen
+
+
+def position(t):
+    p = t.get("position")
+    if isinstance(p, (list, tuple)) and len(p) >= 3:
+        return tuple(float(x) for x in p[:3])
+    try:
+        return float(t["north"]), float(t["east"]), float(t.get("height", t.get("up", 0.0)))
+    except (KeyError, TypeError, ValueError):
+        return None
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("log")
+    ap.add_argument("--seconds", type=float, default=0.5)
+    ap.add_argument("--max-steps", type=int, default=2000)
+    ap.add_argument("--alert-m", type=float, default=15.0)
+    a = ap.parse_args()
+    closest = {}
+    with open(a.log, "a") as log:
+        for n in range(a.max_steps):
+            step = call("step", "--seconds", str(a.seconds))
+            tracks = call("tracks")
+            log.write(json.dumps({"step": step, "tracks": tracks}) + "\n")
+            log.flush()
+            now = tracks.get("sim_time")
+            seen = aircraft(tracks)
+            if seen:
+                print(f"t={now} tracks: " + "; ".join(f"{k} {position(v)}" for k, v in sorted(seen.items())), flush=True)
+            for (ka, ta), (kb, tb) in itertools.combinations(sorted(seen.items()), 2):
+                pa, pb = position(ta), position(tb)
+                if pa and pb:
+                    d = math.dist(pa, pb)
+                    if d < closest.get((ka, kb), (1e9, None))[0]:
+                        closest[(ka, kb)] = (d, now)
+                    if d < a.alert_m:
+                        print(f"ALERT t={now} {ka}-{kb} {d:.1f} m", flush=True)
+            if "raw" in step and n < 3:
+                print("step answered:", step, file=sys.stderr, flush=True)
+            if tracks.get("verdict") is not None or tracks.get("phase") not in ("flying", None):
+                print("END", json.dumps({"phase": tracks.get("phase"), "sim_time": now, "verdict": tracks.get("verdict")}), flush=True)
+                break
+    print("closest pairs seen:", {f"{k[0]}-{k[1]}": v for k, v in closest.items()}, flush=True)
+
+
+if __name__ == "__main__":
+    main()

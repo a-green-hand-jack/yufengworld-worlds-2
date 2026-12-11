@@ -1,0 +1,10 @@
+import json,subprocess,sys
+def sh(*a): return json.loads(subprocess.check_output(a))
+def mv(n,e,u,s,tag=''):
+    r=sh('ht-role','fly','A1','velocity','--north',str(n),'--east',str(e),'--up',str(u),'--seconds',str(s),'--step-seconds',str(s))
+    a=sh('ht-role','aircraft')['aircraft'][0]
+    ev=[x['text'] for x in r['events'] if x['kind']!='command']
+    print(round(a['north'],1),round(a['east'],1),round(a['height'],1),'v',a['velocity_north'],a['velocity_east'],'cl',a['clearance_up_m'],a['clearance_down_m'],ev,[(o['bearing_deg'],o['distance'],o['rises_to']) for o in a['obstacles'] if o['distance']<15])
+    return a
+if __name__=='__main__':
+    n,e,u,s=map(float,sys.argv[1:5]); mv(n,e,u,s)

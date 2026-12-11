@@ -1,0 +1,103 @@
+"""Global planner on the published obstacle truth: inflated 2D grid + A* + line-of-sight shortcut."""
+import json, heapq, sys
+import numpy as np
+
+RES = 0.5
+N0, N1, E0, E1 = -45.0, 345.0, -132.0, 132.0
+
+
+def load(path):
+    f = json.load(open(path))
+    return f, f['obstacles']
+
+
+def grid(obs, margin, height=None, res=RES):
+    """Occupancy with boxes grown by `margin`; boxes whose bottom is above height+margin are skipped."""
+    H = int(round((N1 - N0) / res)); W = int(round((E1 - E0) / res))
+    g = np.zeros((H, W), bool)
+    for o in obs:
+        if height is not None and o['bottom'] > height + margin:
+            continue
+        a = int(np.floor((o['north'][0] - margin - N0) / res)); b = int(np.ceil((o['north'][1] + margin - N0) / res))
+        c = int(np.floor((o['east'][0] - margin - E0) / res)); d = int(np.ceil((o['east'][1] + margin - E0) / res))
+        g[max(a, 0):max(b, 0), max(c, 0):max(d, 0)] = True
+    return g
+
+
+def cell(n, e, res=RES):
+    return int((n - N0) / res), int((e - E0) / res)
+
+
+def pos(i, j, res=RES):
+    return N0 + (i + 0.5) * res, E0 + (j + 0.5) * res
+
+
+def astar(g, s, t):
+    H, W = g.shape
+    dist = np.full(g.shape, np.inf); par = {}
+    dist[s] = 0
+    pq = [(0.0, s)]
+    mv = [(-1, 0, 1), (1, 0, 1), (0, -1, 1), (0, 1, 1), (-1, -1, 1.4142), (-1, 1, 1.4142), (1, -1, 1.4142), (1, 1, 1.4142)]
+    while pq:
+        f, u = heapq.heappop(pq)
+        if u == t:
+            break
+        du = dist[u]
+        if f - np.hypot(u[0] - t[0], u[1] - t[1]) > du + 1e-9:
+            continue
+        for di, dj, c in mv:
+            v = (u[0] + di, u[1] + dj)
+            if not (0 <= v[0] < H and 0 <= v[1] < W) or g[v]:
+                continue
+            nd = du + c
+            if nd < dist[v]:
+                dist[v] = nd; par[v] = u
+                heapq.heappush(pq, (nd + np.hypot(v[0] - t[0], v[1] - t[1]), v))
+    if t not in par and t != s:
+        return None
+    p = [t]
+    while p[-1] != s:
+        p.append(par[p[-1]])
+    return p[::-1]
+
+
+def los(g, a, b):
+    n = int(max(abs(a[0] - b[0]), abs(a[1] - b[1])) * 2) + 1
+    for k in range(n + 1):
+        i = a[0] + (b[0] - a[0]) * k / n; j = a[1] + (b[1] - a[1]) * k / n
+        if g[int(round(i)), int(round(j))]:
+            return False
+    return True
+
+
+def shortcut(g, p):
+    out = [p[0]]; i = 0
+    while i < len(p) - 1:
+        j = len(p) - 1
+        while j > i + 1 and not los(g, p[i], p[j]):
+            j -= 1
+        out.append(p[j]); i = j
+    return out
+
+
+def plan(obs, start, goal, margin, height=None):
+    g = grid(obs, margin, height)
+    p = astar(g, cell(*start), cell(*goal))
+    if p is None:
+        return None
+    wp = [pos(*c) for c in shortcut(g, p)]
+    wp[0] = tuple(start); wp[-1] = tuple(goal)
+    return wp
+
+
+def length(wp):
+    return float(sum(np.hypot(wp[k + 1][0] - wp[k][0], wp[k + 1][1] - wp[k][1]) for k in range(len(wp) - 1)))
+
+
+if __name__ == '__main__':
+    f, obs = load(sys.argv[1])
+    start = f['your_aircraft']['A1']['start']; goal = f['your_aircraft']['A1']['goal']
+    for height in (None, 5.0):
+        for m in (2.0, 3.0, 4.0, 5.0, 6.0):
+            wp = plan(obs, start, goal, m, height)
+            print('height', height, 'margin', m, None if wp is None else (round(length(wp), 1), [(round(a, 1), round(b, 1)) for a, b in wp]))

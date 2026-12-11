@@ -1,0 +1,724 @@
+t=90.3 pos=(0.1,-0.1,4.1) hd=0 sp=4.5 near=17.2 pathlen=286 tgt=(5,-1) occ=30
+t=90.5 pos=(0.4,-0.2,3.9) hd=0 sp=4.5 near=17.2 pathlen=286 tgt=(5,-1) occ=31
+t=90.5 pos=(0.1,-0.2,3.9) hd=1 sp=4.5 near=17.1 pathlen=286 tgt=(5,-1) occ=31
+t=90.6 pos=(0.2,0.2,4.0) hd=5 sp=4.5 near=16.7 pathlen=286 tgt=(5,0) occ=31
+t=90.7 pos=(0.0,-0.2,4.0) hd=7 sp=4.5 near=16.7 pathlen=286 tgt=(5,-1) occ=31
+t=90.8 pos=(0.2,-0.0,3.8) hd=8 sp=4.5 near=22.5 pathlen=286 tgt=(5,-1) occ=31
+t=90.9 pos=(0.5,-0.5,3.9) hd=7 sp=4.5 near=23.0 pathlen=286 tgt=(5,-1) occ=31
+t=91.0 pos=(0.7,-0.3,4.0) hd=6 sp=4.5 near=22.7 pathlen=286 tgt=(5,1) occ=77
+t=91.1 pos=(1.4,-0.5,4.0) hd=6 sp=4.5 near=23.5 pathlen=285 tgt=(6,2) occ=78
+t=91.2 pos=(1.4,-0.5,3.9) hd=5 sp=4.5 near=23.5 pathlen=285 tgt=(6,2) occ=79
+t=91.3 pos=(1.9,-0.6,4.1) hd=8 sp=4.5 near=23.8 pathlen=285 tgt=(6,2) occ=79
+t=91.4 pos=(2.1,-0.6,4.1) hd=13 sp=4.5 near=24.1 pathlen=284 tgt=(7,2) occ=79
+t=91.5 pos=(2.9,-0.3,4.2) hd=15 sp=4.5 near=24.3 pathlen=284 tgt=(7,2) occ=79
+t=91.6 pos=(3.0,-0.3,3.9) hd=15 sp=4.5 near=24.8 pathlen=284 tgt=(7,2) occ=79
+t=91.6 pos=(3.2,-0.0,3.9) hd=14 sp=4.5 near=14.5 pathlen=291 tgt=(8,2) occ=135
+t=91.9 pos=(4.2,0.3,4.1) hd=13 sp=4.5 near=13.6 pathlen=290 tgt=(9,1) occ=135
+t=92.0 pos=(4.6,0.8,4.2) hd=15 sp=4.5 near=12.9 pathlen=290 tgt=(9,1) occ=136
+t=92.2 pos=(5.6,1.1,4.1) hd=14 sp=4.5 near=12.2 pathlen=289 tgt=(10,0) occ=138
+t=92.3 pos=(5.8,1.0,4.1) hd=14 sp=4.5 near=11.5 pathlen=289 tgt=(10,0) occ=184
+t=92.6 pos=(7.0,1.5,4.2) hd=10 sp=4.5 near=10.7 pathlen=287 tgt=(10,-2) occ=184
+t=92.8 pos=(7.9,1.0,4.1) hd=12 sp=4.5 near=10.2 pathlen=285 tgt=(10,-4) occ=186
+t=92.9 pos=(8.6,1.1,4.1) hd=4 sp=4.5 near=10.0 pathlen=297 tgt=(5,6) occ=223
+t=93.1 pos=(9.5,0.2,3.9) hd=357 sp=4.5 near=21.1 pathlen=298 tgt=(6,5) occ=223
+t=93.3 pos=(9.6,0.2,4.0) hd=360 sp=4.5 near=10.0 pathlen=298 tgt=(6,5) occ=223
+t=93.5 pos=(9.9,-0.7,3.8) hd=2 sp=4.5 near=10.2 pathlen=299 tgt=(7,4) occ=224
+t=93.6 pos=(10.0,-0.7,4.2) hd=1 sp=4.5 near=10.6 pathlen=301 tgt=(4,2) occ=267
+t=93.8 pos=(9.7,-0.5,4.0) hd=354 sp=4.5 near=10.7 pathlen=301 tgt=(4,2) occ=267
+t=94.0 pos=(9.2,-0.2,4.1) hd=357 sp=4.5 near=10.7 pathlen=301 tgt=(4,2) occ=267
+t=94.2 pos=(8.9,0.1,3.9) hd=360 sp=4.5 near=10.4 pathlen=300 tgt=(3,3) occ=268
+t=94.3 pos=(8.4,0.6,4.3) hd=359 sp=4.5 near=10.3 pathlen=312 tgt=(3,3) occ=318
+t=94.6 pos=(7.2,1.1,3.8) hd=359 sp=4.5 near=10.5 pathlen=311 tgt=(2,4) occ=318
+t=94.8 pos=(6.5,1.5,4.0) hd=360 sp=4.5 near=10.6 pathlen=310 tgt=(2,5) occ=319
+t=94.9 pos=(5.7,1.8,4.2) hd=360 sp=4.5 near=10.9 pathlen=332 tgt=(0,-4) occ=361
+t=95.2 pos=(4.6,2.7,3.9) hd=359 sp=4.5 near=11.6 pathlen=333 tgt=(1,-3) occ=361
+t=95.5 pos=(3.9,3.4,3.8) hd=359 sp=4.5 near=11.9 pathlen=334 tgt=(1,-2) occ=361
+t=95.7 pos=(2.8,3.5,4.1) hd=1 sp=4.5 near=12.6 pathlen=334 tgt=(-3,5) occ=383
+t=96.1 pos=(2.1,3.0,4.1) hd=358 sp=4.5 near=13.4 pathlen=334 tgt=(-3,4) occ=383
+t=96.4 pos=(1.0,2.2,4.1) hd=360 sp=4.5 near=14.4 pathlen=333 tgt=(-4,5) occ=384
+t=96.6 pos=(0.3,2.1,4.2) hd=348 sp=4.5 near=15.2 pathlen=337 tgt=(-5,1) occ=415
+t=96.9 pos=(-0.9,2.7,3.8) hd=348 sp=4.5 near=16.6 pathlen=336 tgt=(-6,0) occ=416
+t=97.2 pos=(-2.4,3.0,4.2) hd=348 sp=4.5 near=17.5 pathlen=334 tgt=(-8,-2) occ=416
+t=97.4 pos=(-3.2,3.0,3.9) hd=352 sp=4.5 near=18.2 pathlen=331 tgt=(-9,7) occ=432
+t=97.7 pos=(-3.9,2.8,3.9) hd=354 sp=4.5 near=19.1 pathlen=331 tgt=(-9,7) occ=433
+t=97.9 pos=(-4.8,2.4,4.1) hd=351 sp=4.5 near=19.3 pathlen=331 tgt=(-9,7) occ=433
+t=98.1 pos=(-5.5,2.1,3.9) hd=352 sp=4.5 near=19.1 pathlen=331 tgt=(-9,7) occ=434
+t=98.2 pos=(-6.0,2.1,4.0) hd=343 sp=4.5 near=18.5 pathlen=335 tgt=(-11,3) occ=451
+t=98.5 pos=(-6.8,2.5,4.0) hd=343 sp=4.5 near=17.9 pathlen=334 tgt=(-12,4) occ=452
+t=98.7 pos=(-7.6,3.0,3.9) hd=347 sp=4.5 near=22.7 pathlen=333 tgt=(-13,5) occ=454
+t=98.9 pos=(-8.1,3.5,3.9) hd=347 sp=4.5 near=24.8 pathlen=332 tgt=(-14,6) occ=455
+t=99.0 pos=(-8.9,3.6,3.9) hd=350 sp=4.5 near=17.5 pathlen=337 tgt=(-14,1) occ=492
+t=99.3 pos=(-9.9,4.0,4.1) hd=349 sp=4.5 near=17.4 pathlen=336 tgt=(-15,0) occ=495
+t=99.5 pos=(-11.1,4.3,4.1) hd=351 sp=4.5 near=21.0 pathlen=335 tgt=(-16,-1) occ=496
+t=99.7 pos=(-11.8,4.4,4.1) hd=351 sp=4.5 near=20.2 pathlen=344 tgt=(-16,9) occ=519
+t=100.0 pos=(-12.7,3.8,3.9) hd=351 sp=4.5 near=19.1 pathlen=345 tgt=(-16,8) occ=522
+t=100.3 pos=(-13.6,3.4,4.3) hd=353 sp=4.5 near=14.4 pathlen=345 tgt=(-16,8) occ=522
+t=100.5 pos=(-14.4,3.3,3.9) hd=342 sp=4.5 near=13.9 pathlen=348 tgt=(-20,5) occ=535
+t=100.8 pos=(-15.3,3.5,3.9) hd=342 sp=4.5 near=13.7 pathlen=347 tgt=(-21,6) occ=536
+t=101.0 pos=(-15.9,3.9,3.9) hd=346 sp=4.5 near=13.9 pathlen=349 tgt=(-21,6) occ=537
+t=101.3 pos=(-17.1,4.6,3.8) hd=347 sp=4.5 near=14.3 pathlen=353 tgt=(-23,8) occ=579
+t=101.7 pos=(-18.6,5.5,3.9) hd=347 sp=4.5 near=13.8 pathlen=355 tgt=(-24,9) occ=584
+t=101.9 pos=(-19.2,6.0,4.1) hd=347 sp=4.5 near=12.9 pathlen=354 tgt=(-24,10) occ=588
+t=102.1 pos=(-19.9,6.4,4.1) hd=348 sp=4.5 near=12.1 pathlen=354 tgt=(-24,10) occ=648
+no path 102.4 -21.17 7.17
+t=102.4 pos=(-21.0,7.2,4.0) hd=346 sp=4.5 near=11.0 pathlen=310 tgt=(-17,5) occ=415
+t=102.5 pos=(-21.6,7.7,4.2) hd=346 sp=4.5 near=10.3 pathlen=310 tgt=(-17,5) occ=420
+t=102.6 pos=(-22.0,8.1,3.9) hd=351 sp=4.5 near=9.9 pathlen=311 tgt=(-18,7) occ=440
+t=102.8 pos=(-22.4,8.2,4.0) hd=358 sp=4.3 near=9.6 pathlen=311 tgt=(-18,7) occ=440
+t=102.9 pos=(-22.5,8.1,3.8) hd=355 sp=4.2 near=9.4 pathlen=311 tgt=(-18,7) occ=441
+t=103.0 pos=(-22.5,8.0,4.0) hd=354 sp=4.2 near=9.3 pathlen=311 tgt=(-18,7) occ=441
+t=103.1 pos=(-22.7,8.1,3.9) hd=354 sp=4.1 near=9.2 pathlen=311 tgt=(-18,7) occ=443
+t=103.2 pos=(-22.6,7.9,3.9) hd=353 sp=4.1 near=9.2 pathlen=311 tgt=(-18,7) occ=443
+t=103.3 pos=(-22.6,8.0,4.0) hd=353 sp=4.2 near=9.4 pathlen=311 tgt=(-18,7) occ=443
+no path 103.4 -22.37 7.52
+t=103.5 pos=(-22.1,7.5,4.1) hd=353 sp=4.3 near=9.5 pathlen=341 tgt=(-27,2) occ=458
+t=103.7 pos=(-21.5,7.3,3.9) hd=354 sp=4.5 near=10.1 pathlen=342 tgt=(-26,3) occ=460
+t=103.9 pos=(-20.7,7.7,4.1) hd=349 sp=4.5 near=12.5 pathlen=343 tgt=(-26,4) occ=462
+t=104.1 pos=(-20.8,7.1,4.1) hd=354 sp=4.5 near=12.0 pathlen=345 tgt=(-26,6) occ=498
+t=104.4 pos=(-21.0,6.3,4.0) hd=354 sp=4.5 near=15.8 pathlen=344 tgt=(-27,5) occ=499
+no path 104.6 -21.4 5.79
+no path 104.6 -21.49 5.95
+no path 104.6 -21.49 5.95
+no path 104.6 -21.4 5.77
+no path 104.6 -21.55 5.81
+no path 104.7 -21.85 5.8
+no path 104.7 -21.81 5.86
+no path 104.7 -21.85 5.96
+no path 104.7 -21.85 5.96
+no path 104.7 -21.77 5.67
+no path 104.8 -21.87 5.68
+no path 104.8 -22.18 5.62
+no path 104.8 -22.18 5.62
+no path 104.8 -22.29 5.58
+no path 104.9 -22.43 5.81
+no path 104.9 -22.43 5.81
+t=104.9 pos=(-22.6,5.7,4.1) hd=324 sp=4.4 near=9.8 pathlen=344 tgt=(-27,4) occ=504
+no path 105.1 -22.94 5.66
+no path 105.2 -23.01 5.69
+no path 105.2 -22.92 5.64
+no path 105.2 -22.92 5.64
+no path 105.2 -22.9 5.62
+no path 105.2 -22.8 5.79
+no path 105.2 -23.01 5.67
+no path 105.3 -22.98 5.56
+no path 105.3 -22.89 5.71
+no path 105.3 -22.99 5.4
+no path 105.3 -22.92 5.52
+no path 105.3 -22.68 5.58
+no path 105.4 -22.69 5.78
+no path 105.4 -22.76 5.82
+no path 105.4 -22.76 5.82
+no path 105.4 -22.85 5.87
+no path 105.4 -22.85 5.87
+no path 105.4 -22.84 5.83
+no path 105.5 -22.77 5.94
+no path 105.5 -22.99 5.76
+no path 105.5 -22.99 5.76
+no path 105.6 -22.78 5.8
+no path 105.6 -22.75 5.9
+no path 105.6 -22.86 5.62
+no path 105.6 -22.78 5.68
+no path 105.6 -22.86 5.66
+no path 105.7 -22.82 5.76
+no path 105.7 -22.76 5.82
+no path 105.7 -22.76 5.82
+no path 105.7 -23.16 5.78
+no path 105.7 -23.16 5.78
+no path 105.7 -22.74 5.67
+no path 105.8 -22.95 5.8
+no path 105.8 -22.8 5.76
+no path 105.8 -22.93 5.69
+no path 105.8 -22.96 5.81
+no path 105.9 -22.94 5.67
+no path 105.9 -22.82 5.46
+no path 106.0 -22.7 5.68
+no path 106.0 -22.7 5.68
+no path 106.0 -23.01 5.85
+no path 106.0 -23.01 5.85
+no path 106.0 -23.04 5.49
+no path 106.0 -22.78 5.32
+no path 106.1 -23.03 5.79
+no path 106.1 -22.76 5.65
+no path 106.1 -22.58 5.9
+no path 106.1 -22.71 5.66
+no path 106.2 -22.95 5.55
+no path 106.2 -22.87 5.57
+no path 106.2 -22.82 6.12
+no path 106.2 -23.06 5.82
+no path 106.3 -22.94 5.68
+no path 106.3 -22.56 5.79
+no path 106.3 -22.56 5.79
+no path 106.3 -22.75 5.55
+no path 106.3 -22.9 5.69
+no path 106.4 -22.59 5.57
+no path 106.4 -22.59 5.57
+no path 106.4 -23.01 5.57
+no path 106.4 -22.76 5.72
+no path 106.4 -22.76 5.79
+no path 106.5 -22.84 5.68
+no path 106.5 -22.84 5.68
+no path 106.5 -22.86 5.36
+no path 106.5 -22.86 5.36
+no path 106.5 -22.77 5.82
+no path 106.5 -23.03 5.7
+no path 106.6 -22.69 5.78
+no path 106.6 -22.56 5.7
+no path 106.6 -22.56 5.7
+no path 106.6 -22.75 5.72
+no path 106.6 -22.75 5.83
+no path 106.7 -23.01 5.77
+no path 106.7 -22.59 5.72
+no path 106.7 -22.61 5.61
+no path 106.7 -22.69 5.72
+no path 106.8 -23.04 5.63
+no path 106.8 -22.81 5.36
+no path 106.8 -22.77 5.8
+no path 106.8 -22.74 5.63
+no path 106.9 -22.84 5.79
+no path 106.9 -22.91 5.76
+no path 106.9 -22.91 5.76
+no path 106.9 -23.08 5.58
+no path 106.9 -22.62 5.76
+no path 106.9 -22.79 5.68
+no path 107.0 -23.1 5.63
+no path 107.0 -22.92 5.73
+no path 107.0 -22.92 5.73
+no path 107.0 -23.01 5.63
+no path 107.0 -22.72 5.87
+no path 107.0 -22.85 5.84
+no path 107.1 -22.72 5.64
+no path 107.1 -23.03 5.59
+no path 107.1 -22.9 5.67
+no path 107.1 -22.73 5.63
+no path 107.1 -22.73 5.54
+no path 107.2 -22.63 5.67
+no path 107.2 -22.51 5.73
+no path 107.2 -22.51 5.73
+no path 107.2 -22.72 5.74
+no path 107.2 -22.84 5.83
+no path 107.3 -22.77 5.6
+no path 107.3 -22.64 5.56
+no path 107.3 -22.64 5.56
+no path 107.3 -22.75 5.75
+no path 107.3 -22.75 5.79
+no path 107.3 -22.75 5.79
+no path 107.4 -22.75 5.79
+no path 107.4 -22.55 5.81
+no path 107.5 -22.59 5.77
+no path 107.5 -22.76 5.65
+no path 107.5 -22.62 5.57
+no path 107.6 -22.79 5.55
+no path 107.6 -22.71 5.8
+no path 107.6 -22.71 5.8
+no path 107.6 -22.56 5.7
+no path 107.6 -22.65 6.04
+no path 107.6 -22.69 5.72
+no path 107.7 -22.56 5.71
+no path 107.7 -22.48 5.63
+no path 107.7 -22.48 5.63
+no path 107.7 -22.59 5.63
+no path 107.7 -22.6 5.66
+no path 107.7 -22.69 5.81
+no path 107.8 -22.6 5.68
+no path 107.8 -22.67 5.41
+no path 107.8 -22.67 5.41
+no path 107.8 -22.67 5.66
+no path 107.8 -22.71 5.91
+no path 107.9 -22.63 5.86
+no path 107.9 -22.74 5.9
+no path 107.9 -22.74 5.9
+no path 107.9 -22.59 5.77
+no path 107.9 -22.69 5.64
+no path 108.0 -22.64 5.8
+no path 108.0 -22.78 5.75
+no path 108.0 -22.52 5.62
+no path 108.0 -22.5 5.73
+no path 108.0 -22.56 5.44
+no path 108.1 -22.67 5.69
+no path 108.1 -22.52 5.66
+no path 108.1 -22.6 5.99
+no path 108.1 -22.51 5.85
+no path 108.2 -22.79 5.61
+no path 108.2 -22.63 5.91
+no path 108.2 -22.63 5.91
+no path 108.2 -22.46 5.63
+no path 108.2 -22.65 5.8
+no path 108.3 -22.28 5.87
+no path 108.3 -22.28 5.87
+no path 108.3 -22.38 5.68
+no path 108.3 -22.6 5.7
+no path 108.3 -22.49 5.76
+no path 108.3 -22.53 5.74
+no path 108.4 -22.34 5.73
+no path 108.4 -22.41 5.58
+no path 108.4 -22.6 5.86
+no path 108.4 -22.51 5.52
+no path 108.4 -22.46 5.7
+no path 108.5 -22.34 5.7
+no path 108.5 -22.34 5.7
+no path 108.5 -22.43 5.73
+no path 108.5 -22.48 5.93
+no path 108.5 -22.55 5.75
+no path 108.5 -22.55 5.75
+no path 108.6 -22.47 5.79
+no path 108.6 -22.46 5.57
+no path 108.6 -22.46 5.57
+no path 108.6 -22.31 5.63
+no path 108.6 -22.36 5.63
+no path 108.6 -22.36 5.63
+no path 108.7 -22.54 5.83
+no path 108.7 -22.52 5.73
+no path 108.7 -22.52 5.73
+no path 108.7 -22.36 5.93
+no path 108.7 -22.3 5.87
+no path 108.8 -22.49 5.75
+no path 108.8 -22.49 5.75
+no path 108.8 -22.38 5.72
+no path 108.8 -22.44 5.75
+no path 108.9 -22.57 5.66
+no path 108.9 -22.4 5.86
+no path 108.9 -22.24 5.88
+no path 108.9 -22.25 5.8
+no path 108.9 -22.33 5.89
+no path 109.0 -22.36 5.79
+no path 109.0 -22.51 6.05
+no path 109.0 -22.51 6.05
+no path 109.0 -22.4 5.51
+no path 109.0 -22.49 5.83
+no path 109.1 -22.51 6.04
+no path 109.1 -22.4 5.86
+no path 109.1 -22.4 5.86
+no path 109.1 -22.45 5.78
+no path 109.2 -22.35 5.77
+no path 109.2 -22.35 5.77
+no path 109.2 -22.36 5.99
+no path 109.2 -22.36 5.99
+no path 109.2 -22.5 5.64
+no path 109.2 -22.47 5.77
+no path 109.3 -22.19 5.83
+no path 109.3 -22.36 5.83
+no path 109.3 -22.25 5.67
+no path 109.3 -22.23 5.93
+no path 109.4 -22.41 5.69
+no path 109.4 -22.23 5.74
+no path 109.4 -22.23 5.74
+no path 109.4 -22.34 5.96
+no path 109.4 -22.52 5.74
+no path 109.4 -22.4 5.79
+no path 109.5 -22.46 5.78
+no path 109.5 -22.39 5.8
+no path 109.5 -22.39 5.8
+no path 109.5 -22.37 5.84
+no path 109.5 -22.45 5.89
+no path 109.6 -22.29 6.04
+no path 109.6 -22.29 6.04
+no path 109.6 -22.39 5.74
+no path 109.6 -22.45 5.83
+no path 109.6 -22.4 5.81
+no path 109.6 -22.42 5.95
+no path 109.7 -22.48 5.73
+no path 109.7 -22.46 5.81
+no path 109.7 -22.46 5.81
+no path 109.7 -22.44 5.91
+no path 109.7 -22.33 5.85
+no path 109.7 -22.26 5.73
+no path 109.7 -22.26 5.73
+no path 109.8 -22.48 5.93
+no path 109.8 -22.41 5.76
+no path 109.8 -22.41 5.76
+no path 109.8 -22.41 5.74
+no path 109.8 -22.43 5.71
+no path 109.9 -22.54 5.83
+no path 109.9 -22.42 5.76
+no path 109.9 -22.42 5.76
+no path 109.9 -22.41 5.79
+no path 109.9 -22.64 5.71
+no path 110.0 -22.44 5.66
+no path 110.0 -22.34 5.69
+no path 110.0 -22.47 5.9
+no path 110.0 -22.36 5.83
+no path 110.1 -22.25 5.85
+no path 110.1 -22.43 5.62
+no path 110.1 -22.43 5.62
+no path 110.1 -22.4 5.88
+no path 110.1 -22.31 5.66
+no path 110.1 -22.31 5.66
+no path 110.2 -22.38 5.89
+no path 110.2 -22.38 5.9
+no path 110.2 -22.31 5.73
+no path 110.2 -22.13 5.8
+no path 110.2 -22.46 5.94
+no path 110.3 -22.41 5.9
+no path 110.3 -22.41 5.9
+no path 110.3 -22.28 5.52
+no path 110.3 -22.4 5.68
+no path 110.3 -22.4 5.84
+no path 110.3 -22.44 5.97
+no path 110.3 -22.44 5.97
+no path 110.4 -22.46 5.72
+no path 110.4 -22.28 5.7
+no path 110.4 -22.58 5.76
+no path 110.4 -22.37 5.71
+no path 110.4 -22.43 5.99
+no path 110.5 -22.18 5.81
+no path 110.5 -22.48 5.84
+no path 110.5 -22.61 5.82
+no path 110.5 -22.44 5.71
+no path 110.5 -22.28 5.7
+no path 110.6 -22.24 5.76
+no path 110.6 -22.32 5.91
+no path 110.6 -22.32 5.91
+no path 110.7 -22.32 5.81
+no path 110.7 -22.1 5.74
+no path 110.7 -22.54 5.69
+no path 110.7 -22.34 5.58
+no path 110.8 -22.37 5.74
+no path 110.8 -22.47 5.7
+no path 110.8 -22.56 5.6
+no path 110.8 -22.26 5.84
+no path 110.8 -22.34 5.73
+no path 110.9 -22.43 5.44
+no path 110.9 -22.22 5.69
+no path 110.9 -22.62 5.83
+no path 110.9 -22.32 5.6
+no path 110.9 -22.19 5.67
+no path 111.0 -22.33 5.77
+no path 111.0 -22.39 5.89
+no path 111.0 -22.39 5.89
+no path 111.1 -22.52 5.8
+no path 111.1 -22.5 5.77
+no path 111.1 -22.5 5.77
+no path 111.1 -22.4 5.49
+no path 111.1 -22.28 5.79
+no path 111.1 -22.41 6.03
+no path 111.2 -22.24 5.67
+no path 111.2 -22.75 5.75
+no path 111.2 -22.75 5.75
+no path 111.2 -22.41 5.47
+no path 111.2 -22.21 5.81
+no path 111.3 -22.2 5.59
+no path 111.3 -22.2 5.59
+no path 111.3 -22.32 5.81
+no path 111.3 -22.21 5.89
+no path 111.3 -22.21 5.89
+no path 111.4 -22.32 5.93
+no path 111.4 -22.25 5.85
+no path 111.4 -22.25 5.85
+no path 111.4 -22.12 5.8
+no path 111.4 -22.19 5.71
+no path 111.5 -22.25 5.88
+no path 111.5 -22.25 5.88
+no path 111.5 -22.38 5.77
+no path 111.5 -22.17 5.84
+no path 111.5 -22.2 5.79
+no path 111.5 -22.2 5.79
+no path 111.6 -22.31 6.09
+no path 111.6 -22.22 5.65
+no path 111.6 -22.58 5.84
+no path 111.6 -22.53 5.78
+no path 111.7 -22.37 5.59
+no path 111.7 -22.29 5.91
+no path 111.7 -22.44 6.0
+no path 111.7 -22.43 5.74
+no path 111.8 -22.23 5.77
+no path 111.8 -22.17 5.73
+no path 111.8 -22.41 5.67
+no path 111.8 -21.99 5.84
+no path 111.8 -21.99 5.84
+no path 111.9 -22.53 5.95
+no path 111.9 -22.44 5.62
+no path 111.9 -22.25 5.79
+no path 112.0 -22.4 5.95
+no path 112.0 -22.43 5.7
+no path 112.0 -22.34 5.91
+no path 112.0 -22.17 5.64
+no path 112.1 -22.31 5.66
+no path 112.1 -22.24 5.82
+no path 112.1 -22.24 5.82
+no path 112.1 -22.24 5.94
+no path 112.1 -22.38 5.81
+no path 112.1 -22.17 5.91
+no path 112.2 -22.39 5.92
+no path 112.2 -22.37 5.89
+no path 112.2 -22.37 5.89
+no path 112.2 -22.34 5.88
+no path 112.2 -22.21 5.8
+no path 112.2 -22.21 5.8
+no path 112.3 -22.3 5.83
+no path 112.3 -22.35 5.66
+no path 112.3 -22.07 5.68
+no path 112.3 -22.07 5.92
+no path 112.3 -22.35 5.88
+no path 112.4 -22.06 5.93
+no path 112.4 -22.14 5.79
+no path 112.4 -22.14 5.79
+no path 112.4 -22.38 5.9
+no path 112.4 -22.31 5.77
+no path 112.4 -22.31 5.77
+no path 112.5 -22.32 5.98
+no path 112.5 -22.21 5.74
+no path 112.5 -22.35 5.83
+no path 112.5 -22.19 5.85
+no path 112.6 -22.13 5.92
+no path 112.6 -22.13 5.92
+no path 112.6 -22.41 5.86
+no path 112.6 -22.1 6.02
+no path 112.7 -22.21 6.14
+no path 112.7 -22.31 5.96
+no path 112.7 -22.31 5.96
+no path 112.7 -22.05 5.72
+no path 112.7 -22.48 5.74
+no path 112.7 -22.48 5.74
+no path 112.8 -22.34 5.84
+no path 112.8 -22.18 5.79
+no path 112.8 -22.32 6.1
+no path 112.8 -22.3 5.77
+no path 112.8 -22.26 5.82
+no path 112.9 -22.05 5.74
+no path 112.9 -22.18 5.78
+no path 112.9 -22.18 5.78
+no path 112.9 -22.32 5.75
+no path 112.9 -22.35 5.72
+no path 113.0 -22.17 5.89
+no path 113.0 -22.37 5.69
+no path 113.0 -22.39 5.91
+no path 113.0 -22.22 5.92
+no path 113.0 -22.14 6.01
+no path 113.1 -21.93 5.96
+no path 113.1 -21.93 5.96
+no path 113.1 -22.4 5.79
+no path 113.1 -22.12 5.83
+no path 113.1 -22.34 5.77
+no path 113.1 -22.16 5.79
+no path 113.2 -22.22 5.94
+no path 113.2 -22.22 5.94
+no path 113.2 -22.06 5.63
+no path 113.2 -22.07 5.91
+no path 113.2 -22.27 6.23
+no path 113.2 -22.18 5.78
+no path 113.3 -22.21 5.99
+no path 113.3 -22.21 5.99
+no path 113.3 -22.32 5.62
+no path 113.3 -22.02 5.89
+no path 113.3 -22.02 5.89
+no path 113.4 -22.0 5.62
+no path 113.4 -22.34 5.83
+no path 113.4 -22.2 5.85
+no path 113.4 -22.31 5.92
+no path 113.4 -22.11 5.82
+no path 113.5 -22.24 5.93
+no path 113.5 -22.24 5.93
+no path 113.5 -22.29 5.86
+no path 113.5 -22.28 5.64
+no path 113.5 -22.21 5.71
+no path 113.5 -22.08 5.7
+no path 113.6 -22.19 5.86
+no path 113.6 -22.19 5.86
+no path 113.6 -22.38 5.65
+no path 113.6 -22.18 5.91
+no path 113.6 -22.38 5.8
+no path 113.6 -22.24 5.59
+no path 113.7 -22.06 5.87
+no path 113.7 -22.06 5.87
+no path 113.7 -22.31 5.88
+no path 113.7 -22.31 5.88
+no path 113.7 -22.31 5.74
+no path 113.7 -22.31 5.74
+no path 113.7 -22.3 5.76
+no path 113.8 -22.02 5.91
+no path 113.8 -22.02 5.91
+no path 113.8 -22.15 5.99
+no path 113.8 -22.15 5.99
+no path 113.8 -22.31 5.65
+no path 113.8 -22.16 5.85
+no path 113.9 -22.31 5.77
+no path 113.9 -22.35 5.73
+no path 113.9 -22.13 5.85
+no path 114.0 -22.04 5.79
+no path 114.0 -22.3 5.82
+no path 114.0 -22.32 5.56
+no path 114.0 -22.15 5.85
+no path 114.1 -22.42 5.69
+no path 114.1 -22.26 5.71
+no path 114.1 -22.46 5.88
+no path 114.2 -22.31 5.73
+no path 114.2 -22.23 5.89
+no path 114.2 -22.16 5.66
+no path 114.2 -22.28 5.86
+no path 114.3 -22.46 5.84
+no path 114.3 -22.29 5.94
+no path 114.3 -22.29 5.94
+no path 114.3 -22.37 5.79
+no path 114.3 -22.24 5.98
+no path 114.3 -22.41 5.62
+no path 114.4 -22.17 5.86
+no path 114.4 -22.11 5.83
+no path 114.4 -22.17 5.71
+no path 114.4 -22.2 5.66
+no path 114.4 -22.24 5.78
+no path 114.5 -22.26 5.65
+no path 114.5 -22.32 5.88
+no path 114.5 -21.94 5.78
+no path 114.6 -22.16 5.81
+no path 114.6 -22.16 5.81
+no path 114.6 -22.48 5.84
+no path 114.6 -22.48 5.84
+no path 114.6 -22.05 5.99
+no path 114.7 -22.26 5.79
+no path 114.7 -22.13 5.8
+no path 114.7 -22.13 5.8
+no path 114.7 -22.16 5.85
+no path 114.7 -22.29 5.83
+no path 114.8 -22.2 5.89
+no path 114.8 -22.2 5.89
+no path 114.8 -22.2 5.82
+no path 114.8 -21.98 6.03
+no path 114.8 -22.17 5.93
+no path 114.8 -22.25 5.65
+no path 114.9 -22.22 5.92
+no path 114.9 -22.22 5.92
+no path 114.9 -22.19 5.82
+no path 114.9 -22.2 6.01
+no path 114.9 -22.2 6.01
+no path 114.9 -22.25 5.78
+no path 115.0 -22.37 5.85
+no path 115.0 -22.23 5.81
+no path 115.0 -22.23 5.81
+no path 115.0 -22.28 5.77
+no path 115.0 -22.14 6.22
+no path 115.0 -22.14 6.22
+no path 115.1 -22.29 5.71
+no path 115.1 -22.13 5.88
+no path 115.1 -22.13 5.88
+no path 115.1 -22.32 5.77
+no path 115.1 -22.21 5.86
+no path 115.2 -22.25 5.76
+no path 115.2 -22.3 5.91
+no path 115.2 -22.19 5.78
+no path 115.2 -22.1 5.88
+no path 115.3 -22.07 5.95
+no path 115.3 -22.3 5.94
+no path 115.3 -22.3 5.94
+no path 115.3 -22.26 5.87
+no path 115.3 -22.14 5.68
+no path 115.4 -21.9 5.75
+no path 115.4 -21.9 5.75
+no path 115.4 -22.04 5.81
+no path 115.4 -22.28 5.78
+no path 115.4 -22.1 5.77
+no path 115.4 -22.19 5.62
+no path 115.5 -22.12 5.71
+no path 115.5 -22.16 5.9
+no path 115.5 -21.96 5.67
+no path 115.6 -22.4 5.91
+no path 115.6 -22.25 5.82
+no path 115.6 -22.05 5.97
+no path 115.6 -22.24 5.97
+no path 115.6 -22.31 6.05
+no path 115.7 -22.05 5.9
+no path 115.7 -22.23 6.06
+no path 115.7 -22.23 6.06
+no path 115.7 -22.27 5.89
+no path 115.7 -22.21 5.95
+no path 115.8 -22.01 5.86
+no path 115.8 -22.27 5.73
+no path 115.8 -22.13 6.01
+no path 115.9 -22.16 5.81
+no path 115.9 -22.05 5.84
+no path 115.9 -22.21 5.72
+no path 115.9 -22.21 5.79
+no path 115.9 -22.16 5.83
+no path 116.0 -22.05 5.97
+no path 116.0 -21.98 5.8
+no path 116.0 -21.98 5.8
+no path 116.0 -22.23 5.89
+no path 116.0 -22.15 5.84
+no path 116.0 -22.15 5.84
+no path 116.1 -21.98 5.59
+no path 116.1 -22.17 5.87
+no path 116.1 -22.27 6.16
+no path 116.1 -22.09 5.83
+t=130.2 pos=(-22.1,5.8,4.0) hd=332 sp=4.4 near=9.7 pathlen=309 tgt=(-18,5) occ=6
+t=130.3 pos=(-22.2,5.9,4.2) hd=331 sp=4.4 near=9.7 pathlen=309 tgt=(-18,5) occ=7
+t=130.4 pos=(-22.0,5.8,3.7) hd=332 sp=4.4 near=9.7 pathlen=308 tgt=(-17,5) occ=8
+t=130.5 pos=(-22.0,5.8,4.0) hd=327 sp=4.4 near=9.7 pathlen=308 tgt=(-17,5) occ=9
+t=130.6 pos=(-21.9,6.0,3.9) hd=323 sp=4.4 near=9.8 pathlen=308 tgt=(-17,5) occ=11
+t=130.7 pos=(-22.0,5.7,4.3) hd=324 sp=4.5 near=12.5 pathlen=309 tgt=(-18,5) occ=14
+t=130.8 pos=(-21.5,6.2,3.8) hd=326 sp=4.5 near=10.3 pathlen=308 tgt=(-17,7) occ=51
+t=131.0 pos=(-20.7,5.7,4.0) hd=327 sp=4.5 near=10.6 pathlen=307 tgt=(-16,7) occ=54
+t=131.1 pos=(-20.6,5.9,4.1) hd=328 sp=4.5 near=11.0 pathlen=307 tgt=(-16,7) occ=54
+t=131.2 pos=(-19.9,5.7,4.0) hd=332 sp=4.5 near=11.8 pathlen=306 tgt=(-15,7) occ=58
+t=131.3 pos=(-19.4,5.7,4.0) hd=334 sp=4.5 near=12.3 pathlen=306 tgt=(-15,7) occ=59
+t=131.4 pos=(-19.1,5.7,4.3) hd=331 sp=4.5 near=12.7 pathlen=306 tgt=(-15,7) occ=107
+t=131.6 pos=(-18.6,6.0,3.8) hd=330 sp=4.5 near=13.1 pathlen=305 tgt=(-14,7) occ=110
+t=131.7 pos=(-17.8,6.0,3.9) hd=330 sp=4.5 near=13.5 pathlen=304 tgt=(-13,6) occ=113
+t=131.8 pos=(-17.5,6.2,4.1) hd=330 sp=4.5 near=14.4 pathlen=304 tgt=(-13,6) occ=116
+t=131.9 pos=(-16.8,6.3,4.0) hd=329 sp=4.5 near=14.8 pathlen=303 tgt=(-12,6) occ=120
+t=132.0 pos=(-16.6,6.2,4.0) hd=331 sp=4.5 near=15.2 pathlen=303 tgt=(-12,6) occ=122
+t=132.1 pos=(-16.2,6.4,4.2) hd=331 sp=4.5 near=15.7 pathlen=303 tgt=(-12,6) occ=166
+t=132.3 pos=(-15.5,6.3,4.0) hd=330 sp=4.5 near=16.1 pathlen=302 tgt=(-11,6) occ=169
+t=132.4 pos=(-15.1,6.4,4.2) hd=330 sp=4.5 near=16.5 pathlen=302 tgt=(-11,6) occ=171
+t=132.5 pos=(-14.6,6.3,4.0) hd=330 sp=4.5 near=16.5 pathlen=301 tgt=(-10,5) occ=172
+t=132.6 pos=(-14.0,6.4,4.2) hd=330 sp=4.5 near=16.6 pathlen=300 tgt=(-9,4) occ=173
+t=132.7 pos=(-13.6,6.3,4.2) hd=330 sp=4.5 near=16.9 pathlen=300 tgt=(-9,4) occ=175
+t=132.8 pos=(-13.0,6.2,3.9) hd=331 sp=4.5 near=17.1 pathlen=313 tgt=(-11,2) occ=221
+t=133.1 pos=(-11.9,5.9,3.8) hd=329 sp=4.5 near=19.6 pathlen=311 tgt=(-13,0) occ=224
+t=133.2 pos=(-11.3,5.7,4.1) hd=325 sp=4.5 near=20.5 pathlen=311 tgt=(-13,0) occ=226
+t=133.4 pos=(-10.8,5.4,4.1) hd=311 sp=4.5 near=23.0 pathlen=311 tgt=(-13,0) occ=227
+t=133.5 pos=(-10.7,5.0,4.2) hd=313 sp=4.5 near=24.9 pathlen=319 tgt=(-14,10) occ=252
+t=133.7 pos=(-10.3,4.2,4.2) hd=321 sp=4.5 near=23.3 pathlen=320 tgt=(-13,9) occ=252
+t=133.9 pos=(-10.3,3.9,3.9) hd=316 sp=4.5 near=16.4 pathlen=321 tgt=(-12,8) occ=255
+t=134.1 pos=(-10.5,3.6,4.0) hd=319 sp=4.5 near=21.4 pathlen=321 tgt=(-12,8) occ=256
+t=134.2 pos=(-10.5,3.7,4.1) hd=316 sp=4.5 near=21.3 pathlen=321 tgt=(-13,8) occ=278
+t=134.4 pos=(-10.3,4.0,3.9) hd=316 sp=4.5 near=16.3 pathlen=321 tgt=(-13,8) occ=278
+t=134.5 pos=(-10.7,4.2,3.7) hd=318 sp=4.5 near=16.7 pathlen=320 tgt=(-14,9) occ=280
+t=134.7 pos=(-11.0,4.9,3.8) hd=318 sp=4.5 near=17.0 pathlen=320 tgt=(-14,9) occ=280
+t=134.9 pos=(-11.5,5.6,3.9) hd=320 sp=4.5 near=17.4 pathlen=320 tgt=(-14,10) occ=337
+t=135.1 pos=(-11.9,6.2,4.2) hd=320 sp=4.5 near=18.0 pathlen=319 tgt=(-15,11) occ=338
+t=135.3 pos=(-12.4,7.0,4.0) hd=320 sp=4.5 near=18.4 pathlen=318 tgt=(-16,12) occ=339
+t=135.5 pos=(-13.0,8.0,4.2) hd=320 sp=4.5 near=18.5 pathlen=317 tgt=(-17,13) occ=342
+t=135.6 pos=(-13.3,8.7,3.9) hd=322 sp=4.5 near=18.5 pathlen=318 tgt=(-17,13) occ=377
+t=135.9 pos=(-14.1,9.2,3.9) hd=321 sp=4.5 near=17.9 pathlen=317 tgt=(-18,14) occ=378
+t=136.0 pos=(-14.5,9.7,3.7) hd=320 sp=4.5 near=17.4 pathlen=317 tgt=(-18,14) occ=378
+t=136.2 pos=(-15.1,10.7,4.0) hd=321 sp=4.5 near=16.8 pathlen=316 tgt=(-18,15) occ=382
+t=136.4 pos=(-15.9,11.1,4.0) hd=320 sp=4.5 near=16.2 pathlen=315 tgt=(-18,16) occ=390
+t=136.6 pos=(-16.2,12.0,4.1) hd=320 sp=4.5 near=15.6 pathlen=314 tgt=(-18,17) occ=397
+t=136.8 pos=(-16.8,12.8,3.9) hd=320 sp=4.5 near=15.3 pathlen=314 tgt=(-18,17) occ=401
+t=137.0 pos=(-16.9,13.3,3.9) hd=319 sp=4.5 near=14.8 pathlen=316 tgt=(-18,18) occ=403
+t=137.2 pos=(-17.6,14.1,4.2) hd=320 sp=4.5 near=14.4 pathlen=342 tgt=(-18,19) occ=470
+t=137.4 pos=(-17.9,15.4,4.1) hd=320 sp=4.5 near=14.0 pathlen=341 tgt=(-18,20) occ=477
+t=137.7 pos=(-18.2,16.2,4.1) hd=319 sp=4.5 near=13.7 pathlen=340 tgt=(-19,21) occ=481
+t=137.9 pos=(-18.4,17.4,4.0) hd=319 sp=4.5 near=13.6 pathlen=345 tgt=(-19,22) occ=522
+t=138.2 pos=(-18.4,18.6,3.9) hd=320 sp=4.5 near=13.4 pathlen=344 tgt=(-19,23) occ=526
+t=138.4 pos=(-18.5,19.9,4.0) hd=320 sp=4.5 near=13.2 pathlen=343 tgt=(-19,24) occ=529
+t=138.7 pos=(-18.7,20.9,4.0) hd=320 sp=4.5 near=13.1 pathlen=342 tgt=(-19,25) occ=591
+t=138.9 pos=(-19.0,21.8,3.9) hd=320 sp=4.5 near=12.9 pathlen=341 tgt=(-19,26) occ=594
+t=139.1 pos=(-19.0,22.5,3.8) hd=319 sp=4.5 near=12.8 pathlen=340 tgt=(-19,27) occ=598
+t=139.3 pos=(-19.3,23.6,4.2) hd=318 sp=4.5 near=12.7 pathlen=339 tgt=(-20,28) occ=603
+t=139.4 pos=(-19.2,24.3,4.0) hd=319 sp=4.5 near=12.6 pathlen=344 tgt=(-20,29) occ=681
+t=139.7 pos=(-19.1,25.4,3.8) hd=320 sp=4.5 near=12.5 pathlen=343 tgt=(-20,30) occ=686
+t=139.9 pos=(-19.4,26.4,4.2) hd=320 sp=4.5 near=12.4 pathlen=342 tgt=(-20,31) occ=689
+t=140.1 pos=(-19.7,27.1,3.9) hd=319 sp=4.5 near=12.4 pathlen=342 tgt=(-20,32) occ=701
+t=140.3 pos=(-19.6,28.5,3.9) hd=320 sp=4.5 near=12.1 pathlen=341 tgt=(-20,33) occ=705
+t=140.5 pos=(-19.8,29.1,4.0) hd=319 sp=4.5 near=12.0 pathlen=340 tgt=(-20,34) occ=708
+t=140.8 pos=(-20.1,30.4,4.0) hd=320 sp=4.5 near=11.9 pathlen=339 tgt=(-21,35) occ=720
+t=141.1 pos=(-20.2,31.7,4.0) hd=320 sp=4.5 near=11.8 pathlen=338 tgt=(-21,36) occ=723
+t=141.3 pos=(-19.9,32.8,3.9) hd=320 sp=4.5 near=11.7 pathlen=337 tgt=(-21,37) occ=728
+t=141.6 pos=(-20.3,33.7,4.1) hd=320 sp=4.5 near=11.5 pathlen=337 tgt=(-22,38) occ=753
+t=141.9 pos=(-20.6,35.5,4.0) hd=319 sp=4.5 near=11.3 pathlen=335 tgt=(-24,40) occ=758
+t=142.2 pos=(-21.0,36.8,3.9) hd=320 sp=4.5 near=10.9 pathlen=334 tgt=(-24,41) occ=764
+t=142.4 pos=(-21.3,37.4,4.0) hd=319 sp=4.5 near=10.6 pathlen=341 tgt=(-24,42) occ=803
+t=142.7 pos=(-22.6,38.5,4.0) hd=319 sp=4.3 near=9.6 pathlen=340 tgt=(-24,43) occ=806
+t=143.0 pos=(-22.7,39.4,3.9) hd=319 sp=4.1 near=9.1 pathlen=339 tgt=(-24,44) occ=809
+t=143.1 pos=(-23.3,40.2,4.2) hd=318 sp=3.9 near=8.6 pathlen=340 tgt=(-24,45) occ=835
+t=143.4 pos=(-23.9,41.4,3.9) hd=319 sp=3.6 near=8.1 pathlen=339 tgt=(-25,46) occ=838
+t=143.8 pos=(-24.2,42.9,4.0) hd=319 sp=3.5 near=7.8 pathlen=338 tgt=(-25,47) occ=844
+t=143.9 pos=(-24.3,43.4,4.1) hd=319 sp=3.4 near=7.6 pathlen=337 tgt=(-25,48) occ=856
+t=144.3 pos=(-24.4,45.1,4.1) hd=319 sp=3.3 near=7.4 pathlen=335 tgt=(-25,50) occ=862
+t=144.6 pos=(-25.0,45.8,4.0) hd=319 sp=3.2 near=7.2 pathlen=335 tgt=(-25,50) occ=869
+t=144.9 pos=(-24.8,46.7,3.8) hd=319 sp=3.1 near=7.0 pathlen=334 tgt=(-25,51) occ=871
+t=145.2 pos=(-25.1,47.9,4.0) hd=319 sp=3.1 near=6.9 pathlen=333 tgt=(-25,52) occ=874
+t=145.4 pos=(-25.1,48.4,3.7) hd=319 sp=3.1 near=6.8 pathlen=332 tgt=(-26,53) occ=875
+t=145.7 pos=(-25.1,49.5,4.0) hd=318 sp=3.1 near=6.8 pathlen=331 tgt=(-27,54) occ=878
+t=146.1 pos=(-25.3,50.6,4.1) hd=318 sp=3.0 near=6.7 pathlen=330 tgt=(-27,55) occ=911
+t=146.4 pos=(-25.3,51.5,4.2) hd=319 sp=2.9 near=6.5 pathlen=329 tgt=(-27,56) occ=913

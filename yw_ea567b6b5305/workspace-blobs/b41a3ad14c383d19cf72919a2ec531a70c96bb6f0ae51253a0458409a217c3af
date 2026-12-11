@@ -1,0 +1,25 @@
+"""Capture camera depth at given gimbal angles, project to world points, accumulate in a map file."""
+import json, subprocess, sys, os, numpy as np
+MAP = os.environ.get('MAPFILE', '/hutian/repo/logs/map_points.npy')
+def sh(*a): return subprocess.run(a, capture_output=True, text=True, check=True).stdout
+def state():
+    a = json.loads(sh('ht-role', 'aircraft')); return a, a['aircraft'][0]
+def snap(pitch, yaw):
+    sh('ht-role', 'camera', 'A1', '--pitch', str(pitch), '--yaw', str(yaw), '--depth', '/tmp/cam/s.npy')
+    a, x = state()
+    d = np.load('/tmp/cam/s.npy')
+    v, u = np.nonzero(d > 0)
+    Z = d[v, u]
+    xr = (u - 80) / 80 * Z; up = -(v - 45) / 80 * Z
+    p = np.radians(x['camera_pitch_deg']); psi = np.radians(x['heading_deg'] + x['camera_yaw_deg'])
+    f = Z * np.cos(p) - up * np.sin(p); h = Z * np.sin(p) + up * np.cos(p)
+    N = x['north'] + f * np.cos(psi) - xr * np.sin(psi)
+    E = x['east'] + f * np.sin(psi) + xr * np.cos(psi)
+    H = x['height'] + h
+    pts = np.stack([N, E, H], 1).astype(np.float32)
+    old = np.load(MAP) if os.path.exists(MAP) else np.zeros((0, 3), np.float32)
+    np.save(MAP, np.concatenate([old, pts]))
+    return len(pts)
+if __name__ == '__main__':
+    yaws = [float(y) for y in sys.argv[1:]] or [0]
+    for y in yaws: print('yaw', y, snap(0, y))

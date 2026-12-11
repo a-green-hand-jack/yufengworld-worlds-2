@@ -1,0 +1,75 @@
+"""Track the moving deck with a predictive velocity loop, then descend onto it.
+
+Each iteration reads the aircraft and deck position, estimates the deck velocity
+from the last two samples, and commands a world-frame velocity: deck feedforward
+plus a proportional correction on the predicted position error.
+"""
+import json
+import subprocess
+import sys
+
+DT = 0.5          # step seconds per control iteration
+KP = 0.9          # position error gain (1/s)
+LEAD = 1.0        # lead time for deck prediction (s)
+VMAX = 7.0        # horizontal speed clamp (m/s), below the 8 m/s limit
+KZ = 1.0          # height gain (1/s)
+H_CRUISE = 6.0    # approach height above the deck (m)
+H_FINAL = 0.6     # touchdown target above the deck (m)
+ENTER_R = 3.0     # horizontal radius to start final descent (m)
+
+
+def state():
+    d = json.loads(subprocess.check_output(["ht-role", "aircraft"]))
+    a = d["aircraft"][0]
+    return d, a
+
+
+def fly(north, east, up):
+    out = subprocess.check_output(
+        ["ht-role", "fly", "A1", "velocity", "--north", f"{north:.3f}",
+         "--east", f"{east:.3f}", "--up", f"{up:.3f}",
+         "--seconds", f"{DT}", "--step-seconds", f"{DT}"])
+    return json.loads(out)
+
+
+def main(iterations):
+    prev_goal = None
+    for _ in range(iterations):
+        d, a = state()
+        if a["state"] == "landed" or a.get("arrived"):
+            print("DONE", json.dumps(a), flush=True)
+            return
+        gn, ge = a["goal"]
+        if prev_goal is None:
+            vn, ve = 0.0, 0.0
+        else:
+            vn = (gn - prev_goal[0]) / DT
+            ve = (ge - prev_goal[1]) / DT
+        prev_goal = (gn, ge)
+        # predicted deck point and error
+        tn, te = gn + vn * LEAD, ge + ve * LEAD
+        en, ee = tn - a["north"], te - a["east"]
+        dist = (en * en + ee * ee) ** 0.5
+        cn, ce = vn + KP * en, ve + KP * ee
+        speed = (cn * cn + ce * ce) ** 0.5
+        if speed > VMAX:
+            cn, ce = cn * VMAX / speed, ce * VMAX / speed
+        if dist > ENTER_R:
+            h_des = H_CRUISE
+        else:
+            h_des = H_FINAL
+        cu = KZ * (h_des - a["height"])
+        cu = max(-1.5, min(2.0, cu))
+        res = fly(cn, ce, cu)
+        print(f"t={d['sim_time']:.2f} dist={dist:.2f} e=({en:.2f},{ee:.2f}) "
+              f"deck_v=({vn:.2f},{ve:.2f}) h={a['height']:.2f} "
+              f"cmd=({cn:.2f},{ce:.2f},{cu:.2f}) state={a['state']}", flush=True)
+        if "events" in res and any(e.get("kind") != "command" for e in res["events"]):
+            print("EVENTS", json.dumps(res["events"]), flush=True)
+        if a["state"] not in ("flying", "landed"):
+            print("STATE", a["state"], flush=True)
+            return
+
+
+if __name__ == "__main__":
+    main(int(sys.argv[1]) if len(sys.argv) > 1 else 10)

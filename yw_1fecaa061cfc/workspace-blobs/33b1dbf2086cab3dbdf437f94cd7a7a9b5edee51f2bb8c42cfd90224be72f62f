@@ -1,0 +1,240 @@
+"""Occupancy-grid mapper + frontier-optimistic A* navigator for A1 (lockstep clock).
+
+Map: 2D log-odds grid at flight height from stereo depth (panned gimbal) and the
+lidar sector minima. Unknown is treated as traversable, so the plan always heads to
+the cheapest frontier toward the goal and never re-enters a pocket whose end was seen.
+"""
+import sys, json, math, heapq, pickle, os, time
+import numpy as np
+import air
+
+RES = 1.0
+N0, N1, E0, E1 = -45.0, 345.0, -140.0, 140.0
+NN, NE = int((N1 - N0) / RES), int((E1 - E0) / RES)
+GOAL = (300.0, 26.0)
+STATE = '/tmp/nav_state.pkl'
+LOG = '/hutian/repo/nav/flight_log.jsonl'
+FX = 160.0; CX = 160.0; CY = 90.0
+HIT_MAX = 27.0      # use stereo hits up to this range
+FREE_MAX = 20.0
+L_OCC = 0.6
+
+def cell(n, e):
+    return int((n - N0) / RES), int((e - E0) / RES)
+def center(i, j):
+    return N0 + (i + 0.5) * RES, E0 + (j + 0.5) * RES
+
+class Nav:
+    def __init__(self):
+        self.L = np.zeros((NN, NE), np.float32)
+        self.seen = np.zeros((NN, NE), bool)
+        self.visits = np.zeros((NN, NE), np.int16)
+        self.fh = 16.0
+        self.trail = []
+
+    # ---------- sensing ----------
+    def lidar_update(self, a):
+        n, e = a['north'], a['east']
+        d = {int(round(o['bearing_deg'])) % 360: o for o in a['obstacles']}
+        self.sect = np.full(12, 26.0)
+        for b, o in d.items():
+            if o['rises_to'] > a['height'] - 3.0:
+                self.sect[(b // 30) % 12] = o['distance']
+        R = 26
+        ci, cj = cell(n, e)
+        ii, jj = np.mgrid[max(ci - R, 0):min(ci + R + 1, NN), max(cj - R, 0):min(cj + R + 1, NE)]
+        dn = N0 + (ii + 0.5) * RES - n; de = E0 + (jj + 0.5) * RES - e
+        rng = np.hypot(dn, de)
+        brg = (np.degrees(np.arctan2(de, dn)) + 15.0) % 360.0
+        k = (brg // 30).astype(int) % 12
+        free = rng < (self.sect[k] - 1.2)
+        self.L[ii[free], jj[free]] -= 0.5
+        self.seen[ii[free], jj[free]] = True
+
+    def depth_update(self, a, d, gyaw, gpitch):
+        n, e, h = a['north'], a['east'], a['height']
+        v, u = np.mgrid[0:180, 0:320]
+        valid = d > 0.3
+        z = np.where(valid, d, 0.0)
+        r = (u - CX) / FX * z; dn_ = (v - CY) / FX * z; f = z
+        tg = math.radians(gpitch); f, dn_ = f * math.cos(tg) + dn_ * math.sin(tg), -f * math.sin(tg) + dn_ * math.cos(tg)
+        yg = math.radians(gyaw); f, r = f * math.cos(yg) - r * math.sin(yg), f * math.sin(yg) + r * math.cos(yg)
+        f = f + 0.25
+        # body (frd) -> world (ned): Rz(psi) Ry(theta) Rx(phi)
+        ph, th, ps = (math.radians(a['roll_deg']), math.radians(a['pitch_deg']), math.radians(a['heading_deg']))
+        y1 = r * math.cos(ph) - dn_ * math.sin(ph); z1 = r * math.sin(ph) + dn_ * math.cos(ph); x1 = f
+        x2 = x1 * math.cos(th) + z1 * math.sin(th); z2 = -x1 * math.sin(th) + z1 * math.cos(th); y2 = y1
+        wn = x2 * math.cos(ps) - y2 * math.sin(ps); we = x2 * math.sin(ps) + y2 * math.cos(ps); wd = z2
+        hor = np.hypot(wn, we)
+        band = valid & (np.abs(wd) < 2.5) & (h - wd > 3.0)
+        hit = band & (hor < HIT_MAX) & (hor > 0.6)
+        hi = ((n + wn[hit] - N0) / RES).astype(int); hj = ((e + we[hit] - E0) / RES).astype(int)
+        ok = (hi >= 0) & (hi < NN) & (hj >= 0) & (hj < NE)
+        cnt = np.zeros((NN, NE), np.int32)
+        np.add.at(cnt, (hi[ok], hj[ok]), 1)
+        far = hor > 18.0
+        hf = hit & far
+        fi_ = ((n + wn[hf] - N0) / RES).astype(int); fj_ = ((e + we[hf] - E0) / RES).astype(int)
+        okf = (fi_ >= 0) & (fi_ < NN) & (fj_ >= 0) & (fj_ < NE)
+        cntf = np.zeros((NN, NE), np.int32)
+        np.add.at(cntf, (fi_[okf], fj_[okf]), 1)
+        hitc = cnt >= 4
+        nearc = (cnt - cntf) >= 4
+        # free carving per column: rows near the horizon band
+        rows = slice(78, 103)
+        zc = d[rows, :]
+        col_valid = (zc > 0.3)
+        zmin = np.where(col_valid, zc, 99.0).min(axis=0)
+        ub = (np.arange(320) - CX) / FX
+        rel = np.degrees(np.arctan(ub)) + gyaw
+        brg = (a['heading_deg'] + rel) % 360.0
+        rng_col = zmin * np.sqrt(1 + ub ** 2)
+        sect = self.sect[(((brg + 15.0) % 360) // 30).astype(int) % 12]
+        free_r = np.where(zmin > 90, np.minimum(sect - 1.2, FREE_MAX), np.minimum(rng_col - 1.5, FREE_MAX))
+        steps = np.arange(0.5, FREE_MAX, 0.5)
+        rr = steps[None, :]
+        m = rr < free_r[:, None]
+        br = np.radians(brg)[:, None]
+        fi = ((n + rr * np.cos(br) - N0) / RES).astype(int); fj = ((e + rr * np.sin(br) - E0) / RES).astype(int)
+        m &= (fi >= 0) & (fi < NN) & (fj >= 0) & (fj < NE)
+        freec = np.zeros((NN, NE), bool)
+        freec[fi[m], fj[m]] = True
+        freec &= ~hitc
+        self.L[freec] -= 0.4
+        self.L[hitc & ~nearc] += 0.35
+        self.L[nearc] += 1.0
+        self.seen |= freec | hitc
+        np.clip(self.L, -2.5, 4.0, out=self.L)
+
+    def sense(self, a, yaws=(-90, 0, 90)):
+        self.lidar_update(a)
+        for y in yaws:
+            air.gimbal(pitch=0, yaw=y)
+            d, _ = air.depth()
+            self.depth_update(a, d, y, 0.0)
+
+    # ---------- planning ----------
+    def costmap(self):
+        occ = self.L > L_OCC
+        pen = np.zeros((NN, NE), np.float32)
+        cur = occ.copy()
+        for add in (40.0, 12.0, 4.0, 1.5, 0.5):
+            nxt = cur.copy()
+            nxt[1:, :] |= cur[:-1, :]; nxt[:-1, :] |= cur[1:, :]; nxt[:, 1:] |= cur[:, :-1]; nxt[:, :-1] |= cur[:, 1:]
+            nxt[1:, 1:] |= cur[:-1, :-1]; nxt[:-1, :-1] |= cur[1:, 1:]; nxt[1:, :-1] |= cur[:-1, 1:]; nxt[:-1, 1:] |= cur[1:, :-1]
+            pen[nxt & ~cur] = add
+            cur = nxt
+        pen[~self.seen] += 0.3
+        pen += np.minimum(self.visits, 20) * 0.02
+        return occ, pen
+
+    def astar(self, start, goal, occ, pen):
+        si, sj = start; gi, gj = goal
+        INF = 1e18
+        g = {}
+        came = {}
+        g[(si, sj)] = 0.0
+        pq = [(math.hypot(si - gi, sj - gj), 0.0, si, sj)]
+        moves = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)]
+        occl = occ; penl = pen
+        closed = set()
+        while pq:
+            fcost, gc, i, j = heapq.heappop(pq)
+            if (i, j) in closed: continue
+            closed.add((i, j))
+            if i == gi and j == gj:
+                path = [(i, j)]
+                while (i, j) in came:
+                    i, j = came[(i, j)]; path.append((i, j))
+                return path[::-1]
+            for di, dj, c in moves:
+                a_, b_ = i + di, j + dj
+                if a_ < 0 or b_ < 0 or a_ >= NN or b_ >= NE or occl[a_, b_] or (a_, b_) in closed: continue
+                ng = gc + c * (1.0 + penl[a_, b_])
+                if ng < g.get((a_, b_), INF):
+                    g[(a_, b_)] = ng; came[(a_, b_)] = (i, j)
+                    heapq.heappush(pq, (ng + math.hypot(a_ - gi, b_ - gj), ng, a_, b_))
+        return None
+
+    def los_ok(self, p, q, pen, occ, lim=4.0):
+        n = int(math.hypot(q[0] - p[0], q[1] - p[1]) * 2) + 1
+        for t in np.linspace(0, 1, n + 1):
+            i = int(round(p[0] + (q[0] - p[0]) * t)); j = int(round(p[1] + (q[1] - p[1]) * t))
+            if occ[i, j] or pen[i, j] > lim: return False
+        return True
+
+    def ascii(self, a, path=None, half_n=45, half_e=60, step=2):
+        ci, cj = cell(a['north'], a['east'])
+        pset = set(path or [])
+        gi, gj = cell(*GOAL)
+        out = []
+        for i in range(ci + half_n, ci - half_n, -step):
+            row = ''
+            for j in range(cj - half_e, cj + half_e, step):
+                if not (0 <= i < NN - 1 and 0 <= j < NE - 1): row += ' '; continue
+                blk = self.L[i:i + step, j:j + step]
+                ch = '#' if (blk > L_OCC).any() else ('.' if self.seen[i:i + step, j:j + step].any() else ' ')
+                if any((i + x, j + y) in pset for x in range(step) for y in range(step)): ch = 'o' if ch != '#' else 'X'
+                if abs(i - ci) < step and abs(j - cj) < step: ch = 'A'
+                if abs(i - gi) < step and abs(j - gj) < step: ch = 'G'
+                row += ch
+            out.append('%4d|' % (N0 + i * RES) + row)
+        return '\n'.join(out)
+
+def load():
+    if os.path.exists(STATE):
+        return pickle.load(open(STATE, 'rb'))
+    return Nav()
+def save(nv):
+    pickle.dump(nv, open(STATE, 'wb'))
+
+def run(max_cycles, dt=0.8, vmax=6.0, show=True):
+    nv = load()
+    log = open(LOG, 'a')
+    gi, gj = cell(*GOAL)
+    path = None
+    for c in range(max_cycles):
+        a, s = air.a1()
+        if s.get('verdict') or s.get('phase') != 'flying':
+            print('END', s.get('phase'), s.get('verdict')); break
+        n, e, h = a['north'], a['east'], a['height']
+        nv.sense(a)
+        ci, cj = cell(n, e)
+        nv.visits[ci, cj] += 1
+        nv.L[max(ci-1,0):ci+2, max(cj-1,0):cj+2] = np.minimum(nv.L[max(ci-1,0):ci+2, max(cj-1,0):cj+2], 0.0)
+        dgoal = math.hypot(GOAL[0] - n, GOAL[1] - e)
+        if dgoal < 1.2:
+            air.cmd('hover'); print('AT GOAL (telemetry)', n, e, h); save(nv); return 'goal'
+        occ, pen = nv.costmap()
+        path = nv.astar((ci, cj), (gi, gj), occ, pen)
+        if path is None:
+            air.cmd('hover'); print('NO PATH'); break
+        k = min(2, len(path) - 1)
+        for kk in range(min(16, len(path) - 1), 1, -1):
+            if nv.los_ok(path[0], path[kk], pen, occ): k = kk; break
+        dk = 0.0
+        for q in range(1, min(len(path), 40)):
+            i, j = path[q]
+            if (not nv.seen[i, j]) or pen[i, j] > 12: break
+            dk = math.hypot(i - ci, j - cj)
+        tn, te = center(*path[k]) if k < len(path) - 1 else GOAL
+        if dgoal < 3.0: tn, te = GOAL
+        brg = math.degrees(math.atan2(te - e, tn - n)) % 360
+        sd = nv.sect[int(((brg + 15) % 360) // 30) % 12]
+        v = min(vmax, math.sqrt(2 * 1.5 * max(dk - 2.0, 0.2)), max(0.8, (sd - 3.0) * 0.8), max(0.8, dgoal * 0.6))
+        v = max(v, 0.8)
+        rec = dict(t=s['sim_time'], n=n, e=e, h=h, hd=a['heading_deg'], v=round(v, 2), tgt=[round(tn, 1), round(te, 1)], dk=round(dk, 1), smin=float(nv.sect.min()), plen=len(path), bat=a['battery_percent'], spd=round(math.hypot(a['velocity_north'], a['velocity_east']), 2))
+        log.write(json.dumps(rec) + '\n'); log.flush()
+        if show: print(json.dumps(rec))
+        r = air.cmd('goto', north=tn, east=te, height=nv.fh, speed=v, step_seconds=dt)
+        if r.get('events'):
+            print('EV', r['events'])
+        if 'sim_time' in r and r.get('phase', 'flying') != 'flying':
+            print('PHASE', r); break
+    a, s = air.a1()
+    save(nv)
+    print(nv.ascii(a, path))
+    return 'more'
+
+if __name__ == '__main__':
+    print(run(int(sys.argv[1]), vmax=float(sys.argv[2]) if len(sys.argv) > 2 else 6.0))

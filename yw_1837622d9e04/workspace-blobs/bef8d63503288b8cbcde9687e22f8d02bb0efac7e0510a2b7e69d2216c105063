@@ -1,0 +1,19 @@
+#!/usr/bin/env python3
+"""Horizontal range profile from depth maps: usage polar.py HEADING YAW:FILE ...
+Prints bearing -> min horizontal range over rows near the horizon."""
+import sys, math, numpy as np
+hdg = float(sys.argv[1])
+out = {}
+for arg in sys.argv[2:]:
+    yaw, f = arg.split(":", 1)
+    d = np.load(f)
+    band = d[38:53]  # rows near the horizon (about +-5 deg)
+    for c in range(0, 160, 4):
+        col = band[:, c:c + 4].ravel()
+        col = col[col > 0.3]
+        ang = math.degrees(math.atan((c + 2 - 80) / 80))
+        b = round((hdg + float(yaw) + ang) % 360)
+        out[b] = min(out.get(b, 99), float(col.min()) / math.cos(math.radians(ang)) if col.size else 99)
+for b in sorted(out):
+    r = out[b]
+    print(f"{b:4d} {'#' * int(min(r, 40))} {r:.0f}" if r < 99 else f"{b:4d} -")

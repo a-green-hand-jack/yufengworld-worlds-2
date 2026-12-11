@@ -1,0 +1,61 @@
+"""Thin client for the airspace member routes (the ones `ht-role` uses)."""
+import json
+import os
+import subprocess
+import urllib.request
+
+import numpy as np
+
+
+class Airspace:
+    def __init__(self, name='A1'):
+        url = os.environ.get('AIRSPACE_URL')
+        if not url:
+            url = subprocess.run(['ht-resource', 'url', 'airspace'], capture_output=True, text=True,
+                                 check=True).stdout.strip()
+        self.url = url.rstrip('/')
+        self.token = os.environ.get('HT_RESOURCE_TOKEN', '')
+        self.name = name
+        self.opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def _raw(self, path, body=None):
+        request = urllib.request.Request(
+            self.url + path, data=None if body is None else json.dumps(body).encode(),
+            headers={'Authorization': 'Bearer ' + self.token, 'Content-Type': 'application/json'})
+        with self.opener.open(request, timeout=120) as answer:
+            return answer.read(), {k.lower(): v for k, v in answer.headers.items()}
+
+    def _json(self, path, body=None):
+        return json.loads(self._raw(path, body)[0])
+
+    def brief(self):
+        return self._json('/member/brief')
+
+    def status(self):
+        found = self._json('/member/status')
+        mine = [row for row in found['aircraft'] if row['aircraft'] == self.name][0]
+        return found, mine
+
+    def step(self, seconds):
+        return self._json('/member/step', {'seconds': seconds})
+
+    def command(self, action, step_seconds=None, **fields):
+        body = {'aircraft': self.name, 'action': action}
+        body.update({k: v for k, v in fields.items() if v is not None})
+        if step_seconds is not None:
+            body['step_seconds'] = step_seconds
+        return self._json('/member/command', body)
+
+    def gimbal(self, pitch_deg=None, yaw_deg=None):
+        body = {'aircraft': self.name}
+        if pitch_deg is not None:
+            body['pitch_deg'] = pitch_deg
+        if yaw_deg is not None:
+            body['yaw_deg'] = yaw_deg
+        return self._json('/member/gimbal', body)
+
+    def depth(self):
+        raw, headers = self._raw(f'/member/camera/{self.name}.depth')
+        w = int(headers.get('x-depth-width', '0'))
+        h = int(headers.get('x-depth-height', '0'))
+        return np.frombuffer(raw, dtype='<f4').reshape(h, w)

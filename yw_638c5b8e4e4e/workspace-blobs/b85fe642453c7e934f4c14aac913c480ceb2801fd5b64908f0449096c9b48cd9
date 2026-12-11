@@ -1,0 +1,31 @@
+#!/usr/bin/env python3
+"""Advance my lockstep horizon by S seconds, then print state and depth profiles."""
+import json, subprocess, sys
+sys.path.insert(0, "/hutian/repo/tools")
+from st import state, show
+from depth import line
+
+if len(sys.argv) > 1 and float(sys.argv[1]) > 0:
+    r = subprocess.run(["ht-role", "step", "--seconds", sys.argv[1]], capture_output=True, text=True)
+    try:
+        j = json.loads(r.stdout)
+        for ev in j.get("events", []):
+            print("EVENT", ev.get("sim_time"), ev.get("kind"), ev.get("text"))
+        if "waiting_for" in j:
+            print("WAITING_FOR", j["waiting_for"])
+    except Exception:
+        print(r.stdout[:500], r.stderr[:500])
+s = state()
+print("t=%.2f phase=%s verdict=%s" % (s["sim_time"], s["phase"], s.get("verdict")))
+for a in s["aircraft"]:
+    show({"sim_time": s["sim_time"], "phase": "", "aircraft": [a]}) if False else None
+    c = a["command"] or {}
+    print("%s %s N%.1f E%.1f h%.2f hdg%.0f v(%.1f,%.1f,%.1f) pit%.0f bat%.2f goal%.1f cmd=%s/%s up=%s dn=%s" % (
+        a["aircraft"], a["state"], a["north"], a["east"], a["height"], a["heading_deg"],
+        a["velocity_north"], a["velocity_east"], a["velocity_up"], a["pitch_deg"], a["battery_percent"],
+        a["distance_to_goal"], c.get("action"), c.get("status"), a["clearance_up_m"], a["clearance_down_m"]))
+    print("   obs " + " ".join("%d:%.0f^%.0f" % (o["bearing_deg"], o["distance"], o["rises_to"]) for o in a["obstacles"]))
+    if a["contacts"]:
+        print("   contacts", json.dumps(a["contacts"]))
+    if a["state"] != "landed":
+        print(line(a["aircraft"], a, "t%05.1f" % s["sim_time"]))

@@ -1,0 +1,5 @@
+# A1 flight record (pilot-a)
+
+- `plan.py`: A* on a 0.5 m grid over the published trees/walls (canopy tiles ignored, flown at 4.8 m under canopy bottoms >= 8.7 m), forced gate axes (G1 +-6 m, G2 -8/+6 m along gate heading), segments simplified to >= 5.5 m tree clearance -> `wps.json`.
+- `fly.py`: lockstep closed loop, 0.25 s steps: pure-pursuit velocity along the path, integral cross-track trim (Ki 0.15), height hold 4.8 m, 3 m/s near gates, 6 m/s cruise, land at goal.
+- Episode 1 (`ep1.jsonl`, own telemetry): G1 crossed t=10.5 s, lateral -0.04 m, h 4.8; G2 crossed t=41.2 s, lateral -0.03 m, h 4.8; max cross-track 0.76 m; max speed 6.0 m/s; no contacts; environment event "episode 1 ended (arrived)" at t=70.0 s, landed at (285.6, 0.1).

@@ -1,0 +1,59 @@
+import json
+import math
+import subprocess
+import time
+
+import numpy as np
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)]))
+
+
+def clearance(state, bearing):
+    yaw = (bearing - state['heading_deg'] + 180) % 360 - 180
+    if abs(yaw) > 95:
+        return 0
+    role('camera', 'A1', '--pitch', 0, '--yaw', np.clip(yaw, -90, 90),
+         '--output', '/tmp/segment.jpg', '--depth', '/tmp/segment.npy')
+    depth = np.load('/tmp/segment.npy')[155:205:4, ::4]
+    rays = (np.arange(depth.shape[1]) * 4 - 320) / 320
+    valid = (depth > 0) & (np.abs(rays * depth) < 2.2)
+    if not np.any(valid):
+        return 0
+    lidar = min(state['obstacles'], key=lambda hit: abs((hit['bearing_deg'] - bearing + 180) % 360 - 180))
+    return min(float(np.percentile(depth[valid], 3)), lidar['distance']) - 2.3
+
+
+def control():
+    while True:
+        flight = role('aircraft')
+        state = flight['aircraft'][0]
+        if flight['verdict'] or state['state'] != 'flying':
+            return
+        if state['command'] and state['command']['status'] != 'done':
+            time.sleep(0.4)
+            continue
+        north, east = state['north'], state['east']
+        delta_n, delta_e = np.subtract(state['goal'], [north, east])
+        distance = math.hypot(delta_n, delta_e)
+        if distance < 1.0:
+            print(role('fly', 'A1', 'land'), flush=True)
+            return
+        direct = math.degrees(math.atan2(delta_e, delta_n))
+        for bearing, requested in [(direct, distance), (0, min(8, max(0, delta_n)))]:
+            available = clearance(state, bearing)
+            if requested < 0.5 or available < min(requested, 10):
+                continue
+            step = min(requested, available, 10)
+            angle = math.radians(bearing)
+            print(north, east, bearing, available, role('fly', 'A1', 'goto', '--north', north + step * math.cos(angle), '--east', east + step * math.sin(angle), '--height', 5, '--speed', 3), flush=True)
+            break
+        else:
+            print('HUTIAN_WAKE: No verified forward segment; holding.', flush=True)
+            return
+        return
+
+
+if __name__ == '__main__':
+    control()

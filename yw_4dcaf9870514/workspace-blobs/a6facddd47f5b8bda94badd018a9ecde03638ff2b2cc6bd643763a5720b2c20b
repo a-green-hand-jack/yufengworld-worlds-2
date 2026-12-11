@@ -1,0 +1,55 @@
+START ep1 sim 153.8 state flying pos 62.16 28.09
+HOP 153.9 [62.3 28. ] -> [69.4 52.9] off 80 gates 0
+EXC Traceback (most recent call last):
+  File "/hutian/repo/fc/scout.py", line 167, in <module>
+    main()
+  File "/hutian/repo/fc/scout.py", line 164, in main
+    if fly_to(q) == 'ended': say('END in hop'); return
+       ^^^^^^^^^
+  File "/hutian/repo/fc/scout.py", line 48, in fly_to
+    a = st()
+        ^^^^
+  File "/hutian/repo/fc/scout.py", line 19, in st
+    a = air.ac(); LOG.write(json.dumps(a) + '\n'); LOG.flush(); return a
+        ^^^^^^^^
+  File "/hutian/repo/fc/air.py", line 27, in ac
+    s = status(); a = s['aircraft'][0]; a['sim_time'] = s['sim_time']; a['phase'] = s['phase']; a['verdict'] = s['verdict']; a['gstep'] = s['step']
+        ^^^^^^^^
+  File "/hutian/repo/fc/air.py", line 25, in status
+    return ask('/member/status')
+           ^^^^^^^^^^^^^^^^^^^^^
+  File "/hutian/repo/fc/air.py", line 22, in ask
+    return json.loads(ask_raw(path, body)[0])
+                      ^^^^^^^^^^^^^^^^^^^
+  File "/hutian/repo/fc/air.py", line 16, in ask_raw
+    with _opener.open(req, timeout=timeout) as a:
+         ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 519, in open
+    response = self._open(req, data)
+               ^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 536, in _open
+    result = self._call_chain(self.handle_open, protocol, protocol +
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 496, in _call_chain
+    result = func(*args)
+             ^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 1390, in http_open
+    return self.do_open(http.client.HTTPConnection, req)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/urllib/request.py", line 1365, in do_open
+    r = h.getresponse()
+        ^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/http/client.py", line 1403, in getresponse
+    response.begin()
+  File "/usr/lib/python3.11/http/client.py", line 323, in begin
+    version, status, reason = self._read_status()
+                              ^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/http/client.py", line 284, in _read_status
+    line = str(self.fp.readline(_MAXLINE + 1), "iso-8859-1")
+               ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.11/socket.py", line 706, in readinto
+    return self._sock.recv_into(b)
+           ^^^^^^^^^^^^^^^^^^^^^^^
+ConnectionResetError: [Errno 104] Connection reset by peer
+
+status failed <urlopen error [Errno 111] Connection refused>

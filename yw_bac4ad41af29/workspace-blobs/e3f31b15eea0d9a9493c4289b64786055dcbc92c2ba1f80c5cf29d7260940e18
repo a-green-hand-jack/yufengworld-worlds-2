@@ -1,0 +1,16 @@
+"""Print forward distance / height / east of depth pixels down chosen image columns."""
+import sys, json, subprocess, numpy as np
+nm = sys.argv[1]; pitch_total = float(sys.argv[2]); north, east, height, hdg = map(float, sys.argv[3:7])
+cols = [int(c) for c in sys.argv[7:]] or [160]
+d = np.load(f"/tmp/cam/{nm}.npy")
+p = np.radians(pitch_total); yaw = np.radians(hdg)
+for v in range(0, 180, 6):
+    out = []
+    for u in cols:
+        z = d[v, u]
+        if z <= 0: out.append("      -       "); continue
+        x = (u - 160) / 160 * z; y = (v - 90) / 160 * z
+        fwd = z * np.cos(p) + y * np.sin(p); up = z * np.sin(p) - y * np.cos(p)
+        n = north + fwd * np.cos(yaw) - x * np.sin(yaw); e = east + fwd * np.sin(yaw) + x * np.cos(yaw)
+        out.append(f"N{n:5.0f} E{e:4.0f} H{height+up:4.1f}")
+    print(f"{v:3d} " + " | ".join(out))

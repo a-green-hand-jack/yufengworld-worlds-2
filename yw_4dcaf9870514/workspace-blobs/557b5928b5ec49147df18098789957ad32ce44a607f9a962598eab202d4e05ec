@@ -1,0 +1,4 @@
+START ep1c sim 212.1 state flying pos 95.13 47.52
+HOP 212.1 [95.1 47.5] -> [118.4  35.9] off -15 gates 0
+HOP 222.7 [118.8  35.7] -> [144.5  31.4] off 0 gates 0
+HOP 233.5 [144.9  31.3] -> [169.2  40.3] off 30 gates 0

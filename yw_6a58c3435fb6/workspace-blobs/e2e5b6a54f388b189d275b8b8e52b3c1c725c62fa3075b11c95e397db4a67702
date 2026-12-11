@@ -1,0 +1,28 @@
+import sys,math
+from seg import *
+def free_dist(a,hd,hh):
+    # min distance of obstacles within +-20deg of heading hd (deg), ignoring low ones
+    m=60
+    for o in a['obstacles']:
+        if o['rises_to']<hh-0.8: continue
+        db=abs(((o['bearing_deg']-hd+180)%360)-180)
+        if db<=25: m=min(m,o['distance']/ (1 if db<=15 else 0.8))
+    return m
+def nav(GN,V,H,E0=0,dt=0.5,maxt=60,last=0):
+    a=A(); t=0; side=1
+    while a['north']<GN and t<maxt:
+        best=None
+        for hd in range(-75,76,15):
+            f=free_dist(a,hd,a['height'])
+            clear=min(f,12)
+            cost=-clear*1.0+abs(hd)*0.05+abs(hd-last)*0.03 + (0.04*(a['east']-E0)*hd)
+            if best is None or cost<best[0]: best=(cost,hd,f)
+        _,hd,f=best; last=hd
+        sp=V*min(1,max(0.2,(f-2.5)/6))
+        vn=sp*math.cos(math.radians(hd)); ve=sp*math.sin(math.radians(hd))-0.3*(a['east']-E0)*(1 if abs(hd)<5 else 0)
+        a,ev=step(vn,ve,0.8*(H-a['height']),dt); t+=dt
+        print('hd',hd,'f',round(f,1),'',end=''); show(a,ev)
+        if ev: break
+    return a
+if __name__=='__main__':
+    nav(float(sys.argv[1]),float(sys.argv[2]),float(sys.argv[3]),float(sys.argv[4]),maxt=float(sys.argv[5]))

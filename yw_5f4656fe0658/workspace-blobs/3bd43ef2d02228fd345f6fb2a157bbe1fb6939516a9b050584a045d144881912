@@ -1,0 +1,16 @@
+from lib import *
+WIND=np.array([0.4,1.3]); KD=0.115; L=1.5; G=9.81
+def ucorr(a):
+    """cable direction (N,E) with the airframe drag bias removed"""
+    T=max(a.get('cable_tension_n') or 5.0,2.0)
+    v=np.array([a['velocity_north'],a['velocity_east']])
+    return np.array(a['u'][:2])-M*KD*(WIND-v)/T
+def command(a,pref,vref,aref,href,dt,c=1.0,kp=0.6):
+    p=np.array([a['north'],a['east']])
+    ud=ucorr(a)+np.array(aref)/G
+    vd=np.clip(c*L*ud,-0.6,0.6)
+    vp=np.clip(kp*(np.array(pref)-p),-1.0,1.0)
+    v=np.array(vref)+vp+vd
+    vu=float(np.clip(0.8*(href-a['height']),-0.5,0.8))
+    vel(v[0],v[1],vu,dt)
+    return ud

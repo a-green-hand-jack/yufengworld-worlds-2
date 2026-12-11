@@ -1,0 +1,26 @@
+{
+  "sim_time": 66.3,
+  "phase": "ended",
+  "verdict": {
+    "aircraft": {
+      "A1": {
+        "distance_to_goal": 0.7,
+        "outcome": "arrived"
+      }
+    },
+    "outcome": "arrived",
+    "sim_time": 66.3
+  },
+  "aircraft": [
+    {
+      "state": "landed",
+      "arrived": true,
+      "distance_to_goal": 0.7,
+      "height": 0.2,
+      "goal": [
+        67.13,
+        -4.299
+      ]
+    }
+  ]
+}

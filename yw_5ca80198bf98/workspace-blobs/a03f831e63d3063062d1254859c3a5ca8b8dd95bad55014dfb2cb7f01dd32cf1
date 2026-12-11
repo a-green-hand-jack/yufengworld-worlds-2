@@ -1,0 +1,134 @@
+"""Path-following outer loop for A1 on world-frame velocity commands (lockstep clock).
+
+Law, each tick of DT:
+  s*      projection of the aircraft on the planned polyline (monotone)
+  v_along speed profile at s*: cruise, slowed ahead of every corner with a fixed
+          deceleration (lead braking), scaled down when off the line
+  v_cmd = v_along * dir(lookahead) + KP * cross-track error + integral (wind) term
+  up    = KZ * (height target - height)
+The command is sent with a short validity so a dead script leaves the aircraft hovering.
+"""
+import json
+import math
+import sys
+
+import numpy as np
+
+sys.path.insert(0, '/hutian/repo/fc')
+import air
+import route as rt
+
+DT = 0.05
+CRUISE = 4.5
+A_BRAKE = 1.5
+KP, KI, KZ = 1.2, 0.4, 1.5
+DS = 0.05
+FLY_H = 4.6
+
+
+def densify(route):
+    pts, corner = [np.array(route[0], float)], {}
+    for i in range(len(route) - 1):
+        a, b = np.array(route[i], float), np.array(route[i + 1], float)
+        n = max(1, int(round(np.linalg.norm(b - a) / DS)))
+        for k in range(1, n + 1):
+            pts.append(a + (b - a) * k / n)
+        if i + 2 < len(route):
+            c = np.array(route[i + 2], float)
+            h1 = math.atan2(*(b - a)[::-1]); h2 = math.atan2(*(c - b)[::-1])
+            turn = abs(math.degrees((h2 - h1 + math.pi) % (2 * math.pi) - math.pi))
+            corner[len(pts) - 1] = turn
+    P = np.array(pts)
+    s = np.concatenate([[0], np.cumsum(np.linalg.norm(np.diff(P, axis=0), axis=1))])
+    v = np.full(len(P), CRUISE)
+    for k, turn in corner.items():
+        v[k] = CRUISE if turn < 15 else max(1.5, CRUISE - (turn - 15) / 15)
+    v[-1] = 0.0
+    for k in range(len(P) - 2, -1, -1):
+        v[k] = min(v[k], math.sqrt(v[k + 1] ** 2 + 2 * A_BRAKE * (s[k + 1] - s[k])))
+    return P, s, v, corner
+
+
+def fly(route, logpath, max_t=255.0):
+    d, low = rt.load('/hutian/work/flight.json')
+    P, S, V, corner = densify(route)
+    goal = P[-1]
+    log = open(logpath, 'a')
+    k0 = 0
+    integ = np.zeros(2)
+    vprev = np.zeros(2)
+    mode = 'route'
+    min_clr = 1e9
+    f, r = air.status()
+    while True:
+        t = f['sim_time']
+        p = np.array([r['north'], r['east']]); h = r['height']
+        vm = np.array([r['velocity_north'], r['velocity_east']])
+        clr = float(rt.clearance(p, low)[0]); min_clr = min(min_clr, clr)
+        if f['phase'] != 'flying' or (mode != 'land' and r['state'] != 'flying'):
+            print('STOP: phase/state', f['phase'], r['state'], f.get('verdict')); break
+        if t > max_t:
+            print('STOP: time guard'); air.command('hover'); break
+        up = float(np.clip(KZ * (FLY_H - h), -1.0, 1.0))
+        if mode == 'route':
+            w = slice(k0, min(len(P), k0 + 300))
+            k0 = k0 + int(np.argmin(np.linalg.norm(P[w] - p, axis=1)))
+            e = P[k0] - p
+            ne = float(np.linalg.norm(e))
+            va = V[k0] * max(0.25, 1.0 - ne / 2.5)
+            va = max(va, 0.4)
+            look = 1.0 + 0.35 * float(np.linalg.norm(vm))
+            kl = min(len(P) - 1, k0 + int(look / DS))
+            dvec = P[kl] - P[k0]
+            dirv = dvec / max(1e-6, np.linalg.norm(dvec))
+            integ = np.clip(integ + KI * e * DT, -1.0, 1.0)
+            vc = va * dirv + KP * e + integ
+            if S[-1] - S[k0] < 1.0:
+                mode = 'hold'
+        if mode in ('hold', 'descend'):
+            e = goal - p
+            ne = float(np.linalg.norm(e))
+            integ = np.clip(integ + KI * e * DT, -1.0, 1.0)
+            vc = KP * e + integ
+            n = np.linalg.norm(vc)
+            if n > 1.2:
+                vc *= 1.2 / n
+            if mode == 'hold' and ne < 0.35 and np.linalg.norm(vm) < 0.25:
+                mode = 'descend'
+            if mode == 'descend':
+                up = -0.8 if h > 1.5 else -0.4
+                if h < 0.6:
+                    print(f't={t:.2f} handing to land at N{p[0]:.2f} E{p[1]:.2f} H{h:.2f}')
+                    air.command('land')
+                    mode = 'land'
+        if mode == 'land':
+            air.step(0.1)
+        else:
+            dv = vc - vprev
+            n = np.linalg.norm(dv)
+            if n > 4.0 * DT:
+                vc = vprev + dv * 4.0 * DT / n
+            vprev = vc
+            air.command('velocity', north=float(vc[0]), east=float(vc[1]), up=up, seconds=1.0, step_seconds=DT)
+        f, r = air.status()
+        row = {'t': f['sim_time'], 'mode': mode, 'k': int(k0), 's': float(S[k0]), 'n': r['north'], 'e': r['east'], 'h': r['height'],
+               'vn': r['velocity_north'], 've': r['velocity_east'], 'vu': r['velocity_up'], 'roll': r['roll_deg'], 'pitch': r['pitch_deg'],
+               'cmd': [float(vc[0]), float(vc[1]), up], 'xte': ne, 'clr': clr, 'bat': r['battery_percent'], 'state': r['state'],
+               'arrived': r['arrived'], 'contacts': r['contacts'], 'phase': f['phase']}
+        log.write(json.dumps(row) + '\n')
+        if int(round(f['sim_time'] / DT)) % 40 == 0:
+            print(f"t={row['t']:.1f} {mode} s={row['s']:.1f}/{S[-1]:.1f} N{row['n']:.1f} E{row['e']:.1f} H{row['h']:.1f} v={math.hypot(row['vn'], row['ve']):.1f} xte={ne:.2f} clr={clr:.1f} bat={row['bat']}")
+        if mode == 'land' and r['state'] == 'landed':
+            print('landed state:', r['state'], 'arrived', r['arrived'], 'at', r['north'], r['east'], 'phase', f['phase'], 'verdict', f.get('verdict'))
+            break
+    print('min clearance to trunks/walls: %.2f m' % min_clr)
+    return f, r
+
+
+if __name__ == '__main__':
+    route = json.load(open(sys.argv[1]))
+    f, r = air.status()
+    # join the plan from wherever the aircraft is now
+    P, S, V, corner = densify(route)
+    print('corners (deg):', [round(v, 1) for v in corner.values()], 'length', round(S[-1], 1))
+    fly(route, sys.argv[2])

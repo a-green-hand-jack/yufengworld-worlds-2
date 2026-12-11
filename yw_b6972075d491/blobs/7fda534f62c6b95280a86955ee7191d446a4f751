@@ -1,0 +1,155 @@
+import sys, time, math, json
+import numpy as np
+sys.path.insert(0, '/hutian/work')
+import cli, plan
+T0 = time.time()
+def log(*a):
+    s = cli.status()
+    print(f"[sim {s['sim_time']:.1f}]", *a, flush=True)
+def settle(maxw=4.0):
+    t = time.time()
+    while time.time() - t < maxw:
+        a = cli.ac()
+        if math.hypot(a['velocity_north'], a['velocity_east']) < 0.4 and abs(a['roll_deg']) < 8 and abs(a['pitch_deg']) < 8: break
+        time.sleep(0.2)
+def dscan(yaws, keep_h=(0.5, 8.5), rmax=30):
+    out = []
+    for y in yaws:
+        cli.ask('/member/gimbal', {'aircraft': 'A1', 'pitch_deg': 0.0, 'yaw_deg': y})
+        time.sleep(1.3)
+        pts, coef, a = cli.depth2(0.0, y)
+        r = np.hypot(pts[:, 0] - a['north'], pts[:, 1] - a['east'])
+        m = (pts[:, 2] > keep_h[0]) & (pts[:, 2] < keep_h[1]) & (r < rmax)
+        out.append(pts[m])
+    P = np.concatenate(out)
+    old = np.load('/hutian/work/map3.npy'); np.save('/hutian/work/map3.npy', np.concatenate([old, P]))
+    return P
+def turn_to(hd):
+    cli.cmd('turn', heading_deg=hd)
+    for _ in range(30):
+        time.sleep(0.2)
+        if abs(((cli.ac()['heading_deg'] - hd + 180) % 360) - 180) < 4: break
+def follow(points, speed, tol=1.2):
+    cli.cmd('path', points=[list(map(float, p)) for p in points], speed=speed)
+    end = points[-1]
+    while True:
+        time.sleep(0.25); a = cli.ac()
+        if a['contacts'] or a['state'] != 'flying': log('PROBLEM', a['contacts'], a['state']); return a
+        if math.hypot(a['north'] - end[0], a['east'] - end[1]) < tol: return a
+def refine_gate(P, c, width=5.0, hlo=3.2, hhi=5.8):
+    """Find two post clusters near c in a band; return center, unit along-gate vector."""
+    m = (P[:, 2] > hlo) & (P[:, 2] < hhi) & (np.hypot(P[:, 0] - c[0], P[:, 1] - c[1]) < width * 0.9)
+    S = P[m, :2]
+    if len(S) < 10: return None
+    cells = {}
+    for n, e in S:
+        k = (round(n * 2) / 2, round(e * 2) / 2); cells[k] = cells.get(k, 0) + 1
+    ks = sorted(cells, key=lambda k: -cells[k])
+    best = None
+    for i in range(min(len(ks), 15)):
+        for j in range(i + 1, min(len(ks), 15)):
+            d = math.dist(ks[i], ks[j])
+            if width - 1.5 < d < width + 1.5:
+                sc = cells[ks[i]] + cells[ks[j]]
+                if best is None or sc > best[0]: best = (sc, ks[i], ks[j])
+    if best is None: return None
+    p1 = np.array(best[1]); p2 = np.array(best[2])
+    return (p1 + p2) / 2, (p2 - p1) / np.linalg.norm(p2 - p1), p1, p2
+def pass_gate(c0, nrm, h, name):
+    c0 = np.array(c0); nrm = np.array(nrm) / np.linalg.norm(nrm)
+    pre = c0 - 6 * nrm
+    follow([[*pre, h]], 3.0, tol=0.8); settle()
+    hd = math.degrees(math.atan2(nrm[1], nrm[0])) % 360
+    turn_to(hd); settle(2.0)
+    P = dscan((0,), rmax=14)
+    r = refine_gate(P, c0)
+    log(name, 'refine', None if r is None else [x.round(2).tolist() for x in r])
+    c, nn = c0, nrm
+    if r is not None and np.linalg.norm(r[0] - c0) < 2.0:
+        along = r[1]; n2 = np.array([-along[1], along[0]])
+        if n2 @ nrm < 0: n2 = -n2
+        c, nn = r[0], n2
+    pre2 = c - 4 * nn; post = c + 6 * nn
+    log(name, 'pass', c.round(2).tolist(), nn.round(3).tolist())
+    a = follow([[*pre2, h], [*c, h], [*post, h]], 2.5, tol=1.0)
+    return a
+def hop_to_goal(goal=(330.0, 0.0), h=4.5):
+    while True:
+        a = cli.ac(); p = np.array([a['north'], a['east']]); g = np.array(goal)
+        dist = np.linalg.norm(g - p)
+        bear = math.degrees(math.atan2(g[1] - p[1], g[0] - p[0]))
+        turn_to(bear % 360); settle(2.0)
+        P = dscan((-40, 0, 40))
+        allP = np.load('/hutian/work/map3.npy')
+        B = allP[np.abs(allP[:, 2] - h) < 1.3, :2]
+        B = B[np.hypot(B[:, 0] - p[0], B[:, 1] - p[1]) < 45]
+        step = min(dist, 24.0)
+        best = None
+        for off in [0, 10, -10, 20, -20, 30, -30, 40, -40]:
+            th = math.radians(bear + off)
+            for s in (step, step * 0.7, step * 0.45):
+                t = p + s * np.array([math.cos(th), math.sin(th)])
+                cl = cli.seg_clear(p, t, pts=B)
+                if cl > 2.0:
+                    score = np.linalg.norm(g - t)
+                    if best is None or score < best[0]: best = (score, t, cl)
+        if best is None:
+            log('no clear hop'); return False
+        t = best[1]
+        log('hop', t.round(1).tolist(), 'clear', round(best[2], 2), 'dist', round(dist, 1))
+        if np.linalg.norm(g - t) < 0.5:
+            follow([[*t, h]], 4.0, tol=0.6); settle(); return True
+        follow([[*t, h]], 5.0, tol=1.2)
+def nav_to_goal(goal=(330.0, 0.0), h=4.5):
+    g = np.array(goal); fails = 0
+    for it in range(14):
+        a = cli.ac(); p = np.array([a['north'], a['east']])
+        dist = np.linalg.norm(g - p)
+        if dist < 1.0: return True
+        bear = math.degrees(math.atan2(g[1] - p[1], g[0] - p[0]))
+        turn_to(bear % 360); settle(2.0)
+        dscan((-40, 0, 40))
+        P = np.load('/hutian/work/map3.npy')
+        B = P[np.abs(P[:, 2] - h) < 1.3, :2]
+        path = None
+        for infl in (2.2, 1.8, 1.5):
+            path = plan.astar(P, p, g, h=h, infl=infl)
+            if path: break
+        if not path:
+            log('no path'); fails += 1
+            if fails > 2: return False
+            continue
+        # farthest path point within 16 m reachable on a straight clear segment
+        tgt = None
+        for q in path[1:]:
+            if np.linalg.norm(q - p) > 16: break
+            if cli.seg_clear(p, q, pts=B) > min(infl, 2.0) - 0.2: tgt = q
+        if tgt is None: tgt = path[min(3, len(path) - 1)]
+        if np.linalg.norm(g - tgt) < 1.5: tgt = g
+        log('nav', tgt.round(1).tolist(), 'infl', infl, 'dist', round(dist, 1))
+        a = follow([[*tgt, h]], 4.0 if np.linalg.norm(tgt - g) < 0.1 else 4.5, tol=0.8 if np.linalg.norm(tgt - g) < 0.1 else 1.2)
+        if a['contacts'] or a['state'] != 'flying': return False
+    return False
+if __name__ == '__main__':
+    stage = sys.argv[1] if len(sys.argv) > 1 else 'all'
+    log('start', stage)
+    if stage == 'all':
+        cli.cmd('takeoff')
+        while cli.ac()['height'] < 1.5: time.sleep(0.3)
+        follow([[8, 6, 4.5], [16, 12, 5.0]], 4.0)
+    if stage in ('all', 'g1'):
+        pass_gate((33.75, 26.5), (0.753, 0.659), 5.2, 'G1')
+    if stage in ('all', 'g1', 'mid'): follow([[60, 22, 4.5], [95, 8, 4.5], [122, 6, 4.5], [152, 5, 4.5], [182, 3, 4.5], [212, 7, 4.5], [238, 9.5, 4.5]], 5.5)
+    if stage in ('all', 'g1', 'mid', 'g2'): pass_gate((250.0, 4.25), (0.53, -0.848), 4.6, 'G2')
+    ok = nav_to_goal()
+    a = cli.ac(); log('at', a['north'], a['east'], a['height'], 'ok', ok)
+    if not ok:
+        cli.cmd('hover'); log('HUTIAN_WAKE: nav failed, hovering'); print('HUTIAN_WAKE: nav failed, hovering', flush=True)
+        sys.exit(1)
+    settle(3.0)
+    cli.cmd('land')
+    for _ in range(80):
+        time.sleep(0.5); a = cli.ac(); s = cli.status()
+        if a['arrived'] or a['state'] == 'landed' or s['phase'] != 'flying': break
+    log('end', a['state'], a['arrived'], a['north'], a['east'], s['phase'], s.get('verdict'))
+    print('HUTIAN_WAKE: landed', a['arrived'], flush=True)

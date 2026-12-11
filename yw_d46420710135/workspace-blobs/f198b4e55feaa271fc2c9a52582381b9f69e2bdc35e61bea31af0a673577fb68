@@ -1,0 +1,31 @@
+import sys, json, numpy as np, h
+LOG = open('../log/track.jsonl','a')
+def gt(N,E,H,S, dt=1.0, stopd=2.0, frontk=None, maxn=80, tag=''):
+    """goto with lidar monitoring; returns (status, aircraft)"""
+    h.fly('goto','--north',N,'--east',E,'--height',H,'--speed',S)
+    for i in range(maxn):
+        r = h.step(dt); a = h.ac()
+        ob = {int(o['bearing_deg']): (o['distance'], o['rises_to']) for o in a['obstacles']}
+        mind = min([o['distance'] for o in a['obstacles']] or [99])
+        ev=[e.get('text') for e in r.get('events',[])]
+        LOG.write(json.dumps(dict(h.brief(a), ob=ob, contacts=a['contacts'], roll=a['roll_deg'], pitch=a['pitch_deg'], ev=ev, tag=tag))+'\n'); LOG.flush()
+        print(f"{tag} t={a['sim_time']:.1f} N={a['north']:.1f} E={a['east']:.1f} h={a['height']:.1f} v=({a['velocity_north']:.1f},{a['velocity_east']:.1f},{a['velocity_up']:.1f}) ob={[ob.get(b,(99,0))[0] for b in (0,90,180,270)]} mind={mind} cu={a['clearance_up_m']} cd={a['clearance_down_m']} con={len(a['contacts'])} ev={ev}", flush=True)
+        if a['state']!='flying' or a['phase']!='flying': print(json.dumps(a)[:800]); return 'ended', a
+        if mind<stopd: h.fly('hover'); h.step(1.0); return 'close', h.ac()
+        if frontk is not None:
+            hd=np.degrees(np.arctan2(a['velocity_east'],a['velocity_north']))%360; sp=np.hypot(a['velocity_east'],a['velocity_north'])
+            front=min([o['distance'] for o in a['obstacles'] if abs((o['bearing_deg']-hd+180)%360-180)<20] or [99])
+            if sp>2 and front<sp*frontk+4: h.fly('hover'); h.step(1.5); print('front',front); return 'front', h.ac()
+        if (a.get('command') or {}).get('status')=='done': return 'done', a
+    return 'timeout', a
+def cam(name, pitch=0, yaw=0):
+    h.run('camera','A1','--pitch',pitch,'--yaw',yaw,'--output',f'../log/{name}.jpg','--depth',f'../log/{name}.npy')
+    return np.load(f'../log/{name}.npy')
+def gatecols(d, lo=4, hi=16, rows=(50,100)):
+    sub=d[rows[0]:rows[1]]; m=(sub>lo)&(sub<hi)
+    cnt=m.sum(0); dep=np.where(m,sub,np.nan)
+    out=[]
+    for c in range(0,320,8):
+        seg=dep[:,c:c+8]
+        out.append((c, int(cnt[c:c+8].sum()), round(float(np.nanmedian(seg)),1) if np.isfinite(seg).any() else None))
+    return out

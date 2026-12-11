@@ -1,0 +1,48 @@
+"""Reactive guidance: fly toward waypoints at a cruise height, steering around sensed obstacles taller than us."""
+import json, math, sys, time
+import numpy as np
+import fc
+
+
+def steer(a, tgt, speed, margin_h=2.5, safe=9.0):
+    p = np.array([a["north"], a["east"]])
+    d = np.array(tgt) - p
+    dist = np.linalg.norm(d)
+    want = d / max(dist, 1e-6)
+    rep = np.zeros(2)
+    for o in a["obstacles"]:
+        if o["rises_to"] < a["height"] - margin_h:
+            continue
+        b = math.radians(o["bearing_deg"])
+        u = np.array([math.cos(b), math.sin(b)])
+        if o["distance"] < safe:
+            rep -= u * (safe - o["distance"]) / safe * 1.5
+    v = want + rep
+    n = np.linalg.norm(v)
+    v = v / max(n, 1e-6) * min(speed, max(1.0, dist * 0.6))
+    return v, dist
+
+
+def run(wps, height, speed, log):
+    for tgt in wps:
+        while True:
+            a = fc.a1()
+            if a["verdict"] or a["phase"] != "flying":
+                print("END", a["phase"], a["verdict"]); return a
+            v, dist = steer(a, tgt, speed)
+            up = max(-1.5, min(1.5, (height - a["height"]) * 0.8))
+            fc.cmd("velocity", north=float(v[0]), east=float(v[1]), up=float(up), seconds=1.0)
+            log.write(json.dumps({k: a[k] for k in ("sim_time", "north", "east", "height", "agl_m", "velocity_north",
+                                                       "velocity_east", "heading_deg", "obstacles", "clearance_up_m",
+                                                       "contacts")}) + "\n")
+            if dist < 2.0:
+                break
+            time.sleep(0.15)
+    return fc.a1()
+
+
+if __name__ == "__main__":
+    spec = json.loads(sys.argv[1])
+    with open(spec.get("log", "/tmp/w/nav.jsonl"), "a") as log:
+        a = run(spec["wps"], spec["height"], spec["speed"], log)
+    print(fc.line(a))

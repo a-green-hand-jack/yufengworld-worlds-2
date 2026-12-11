@@ -1,0 +1,70 @@
+"""Thin client for the airspace gateway (same routes as ht-role)."""
+import json, os, subprocess, urllib.request, urllib.error
+import numpy as np
+
+_URL = None
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def url():
+    global _URL
+    if _URL is None:
+        _URL = os.environ.get('AIRSPACE_URL') or subprocess.check_output(
+            ['ht-resource', 'url', 'airspace'], text=True).strip()
+    return _URL.rstrip('/')
+
+
+def ask_raw(path, body=None, timeout=20):
+    req = urllib.request.Request(
+        url() + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''),
+                 'Content-Type': 'application/json'})
+    try:
+        with _OPENER.open(req, timeout=timeout) as ans:
+            return ans.read(), {k.lower(): v for k, v in ans.headers.items()}
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f'{e.code}: {e.read().decode("utf-8", "replace")}') from None
+
+
+def ask(path, body=None):
+    return json.loads(ask_raw(path, body)[0])
+
+
+def status():
+    s = ask('/member/status')
+    a = s['aircraft'][0]
+    a['sim_time'] = s['sim_time']
+    a['phase'] = s.get('phase')
+    a['verdict'] = s.get('verdict')
+    a['episode'] = s.get('episode')
+    return a
+
+
+def cmd(action, **kw):
+    return ask('/member/command', dict(aircraft='A1', action=action, **kw))
+
+
+def gimbal(pitch=None, yaw=None):
+    b = {'aircraft': 'A1'}
+    if pitch is not None:
+        b['pitch_deg'] = pitch
+    if yaw is not None:
+        b['yaw_deg'] = yaw
+    return ask('/member/gimbal', b)
+
+
+def depth():
+    raw, h = ask_raw('/member/camera/A1.depth')
+    w, hh = int(h['x-depth-width']), int(h['x-depth-height'])
+    return np.frombuffer(raw, '<f4').reshape(hh, w), float(h.get('x-sim-time', 'nan'))
+
+
+def jpg(path):
+    raw, _ = ask_raw('/member/camera/A1.jpg')
+    open(path, 'wb').write(raw)
+
+
+def params(**kw):
+    if kw:
+        return ask('/member/params', {'aircraft': 'A1', 'params': kw})
+    return ask('/member/params/A1')

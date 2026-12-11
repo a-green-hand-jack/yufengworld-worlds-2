@@ -1,0 +1,141 @@
+import argparse
+import json
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+
+RECORD = Path('flight.jsonl')
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)]))
+
+
+def log(**fields):
+    with RECORD.open('a') as stream:
+        print(json.dumps(fields, ensure_ascii=False), file=stream, flush=True)
+    print(fields, flush=True)
+
+
+def state():
+    report = role('aircraft')
+    plane = report['aircraft'][0]
+    plane['time'] = report['step'] * 0.02
+    return plane
+
+
+def scene(plane, number):
+    rays = []
+    heading, pitch, roll = np.deg2rad([plane['heading_deg'], plane['pitch_deg'], plane['roll_deg']])
+    north = plane['north'] + .25 * np.cos(heading)
+    east = plane['east'] + .25 * np.sin(heading)
+    for angle in (0, -52, 52):
+        prefix = Path(f'scan-{number}-{angle}')
+        role('camera', 'A1', '--pitch', 0, '--yaw', angle, '--output', prefix.with_suffix('.jpg'), '--depth', '/tmp/gate-depth.npy')
+        depth = np.load('/tmp/gate-depth.npy')
+        yaw = np.deg2rad(angle)
+        for col in range(2, 640, 4):
+            tile = depth[154:176, col-2:col+2]
+            valid = tile[tile > 0]
+            if valid.size < 16:
+                continue
+            distance = float(np.median(valid))
+            lateral = (col-320)/320
+            forward = np.cos(yaw)-lateral*np.sin(yaw)
+            right = np.sin(yaw)+lateral*np.cos(yaw)
+            up = 15/320
+            level_right = right*np.cos(roll)+up*np.sin(roll)
+            level_up = up*np.cos(roll)-right*np.sin(roll)
+            level_forward = forward*np.cos(pitch)-level_up*np.sin(pitch)
+            dn = level_forward*np.cos(heading)-level_right*np.sin(heading)
+            de = level_forward*np.sin(heading)+level_right*np.cos(heading)
+            if dn > .1:
+                rays.append((dn*distance, de*distance))
+    hits = np.array(rays)
+    if not len(hits):
+        raise ValueError('no forward returns')
+    ranges = hits[:, 0]
+    bins = np.arange(1.5, 40, .3)
+    support = np.array([np.sum(abs(ranges-center)<.38) for center in bins])
+    peaks = [i for i in range(1,len(bins)-1) if support[i]>=20 and support[i]>=max(support[max(0,i-3):i+4])]
+    peaks = [index for index in peaks if np.ptp(np.percentile(hits[abs(ranges-bins[index])<.38,1], [10,90]))>2.5]
+    if not peaks:
+        raise ValueError('no wall plane')
+    distance = np.median(ranges[abs(ranges-bins[peaks[0]])<.55])
+    projected = east + hits[:,1] * distance / ranges
+    opening = np.sort(projected[(ranges>distance+.85) & (abs(projected-east)<30)])
+    groups = np.split(opening, np.where(np.diff(opening)>.65)[0]+1)
+    usable = [group for group in groups if group.size>=5 and 1.45<np.ptp(group)<8.0]
+    if not usable:
+        raise ValueError(f'no traversable span at {north+distance:.2f}, returns {opening.round(1)}')
+    best = max(usable, key=np.ptp)
+    gate = [round(float(north+distance),2), round(float(best[0]),2), round(float(best[-1]),2)]
+    log(event='scan', gate=gate, time=plane['time'], aircraft=[plane['north'],plane['east']], support=int(support[peaks[0]]))
+    return gate
+
+
+class Tracker:
+    def __init__(self):
+        self.pos = None
+        self.bias = np.zeros(2)
+        self.previous = None
+        self.last_time = None
+
+    def go(self, target, mode, gate=None):
+        for iteration in range(55):
+            plane = state()
+            if plane['state'] != 'flying' or plane['time'] > 87:
+                raise RuntimeError(str(plane))
+            raw = np.array([plane['north'], plane['east']]); velocity = np.array([plane['velocity_north'], plane['velocity_east']])
+            elapsed = 0 if self.last_time is None else plane['time']-self.last_time
+            if self.pos is None or elapsed>1.5:
+                self.pos = raw
+            elif elapsed>0:
+                prediction = self.pos+elapsed*velocity
+                self.pos = .55*raw+.45*prediction
+                self.bias = np.clip(self.bias+.10*elapsed*(self.previous-velocity),-.55,.55)
+            self.last_time = plane['time']
+            error = np.asarray(target)-self.pos
+            tolerance = .60 if mode=='approach' else .72
+            if np.linalg.norm(error)<tolerance and (mode=='exit' or np.linalg.norm(velocity)<1.15):
+                return plane
+            desired = .94*error - .18*velocity
+            if gate and mode=='exit' and self.pos[0]<gate[0]+.9:
+                desired[0] = min(desired[0], 2.0) if abs(error[1])<.65 else min(desired[0],.3)
+            desired *= min(1,3.35/max(.01,np.linalg.norm(desired)))
+            command = desired+self.bias
+            obstacles = plane['obstacles']; closest = min((item['distance'] for item in obstacles),default=None)
+            for item in obstacles:
+                if item['distance']>=1.75 or item['rises_to']<=plane['height']-.6:
+                    continue
+                bearing = np.deg2rad(item['bearing_deg']); direction = np.array([np.cos(bearing),np.sin(bearing)])
+                excess = command@direction-max(-.45, (item['distance']-1.05)*1.25)
+                if excess>0: command -= excess*direction
+            if plane['contacts']:
+                raise RuntimeError(f"traffic review needed: {plane['contacts']}")
+            climb = np.clip(.87*(3.6-plane['height'])-.23*plane['velocity_up'],-.85,1.0)
+            self.previous = desired
+            log(event=mode, time=round(plane['time'],2), pos=raw.round(2).tolist(), height=plane['height'], velocity=[*velocity,plane['velocity_up']], nearest=closest, radar=len(plane['contacts']), cmd=command.round(2).tolist())
+            role('fly','A1','velocity','--north',round(command[0],3),'--east',round(command[1],3),'--up',round(climb,3),'--seconds',1.4,'--step-seconds',.66)
+        raise RuntimeError('tracking did not converge')
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('first', type=int)
+    parser.add_argument('last', type=int)
+    args = parser.parse_args(); tracker = Tracker()
+    for number in range(args.first,args.last+1):
+        plane = state(); gate = scene(plane, number)
+        middle = (gate[1]+gate[2])/2
+        tracker.go([gate[0]-2.55,middle], 'approach', gate)
+        tracker.go([gate[0]+3.75,middle], 'exit', gate)
+        plane=state(); log(event='crossed', number=number, time=plane['time'], pos=[plane['north'],plane['east']])
+    if args.last==4:
+        plane=tracker.go(state()['goal'], 'arrival'); log(event='landing-ready', time=plane['time'], pos=[plane['north'],plane['east']], distance=plane['distance_to_goal'])
+
+
+if __name__=='__main__': main()

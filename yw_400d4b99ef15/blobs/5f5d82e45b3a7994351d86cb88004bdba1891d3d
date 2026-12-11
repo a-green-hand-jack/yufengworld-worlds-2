@@ -1,0 +1,311 @@
+"""Autonomous run: map pillars from depth, find/pass the gates in order, fly to the goal and land.
+
+Lockstep: every tick reads status, three camera views, replans (A* on an occupancy grid) and advances dt.
+"""
+import sys, json, math, heapq, argparse, time
+import numpy as np
+sys.path.insert(0, '/hutian/repo/tools')
+import air, gate, jpegdec
+
+ap = argparse.ArgumentParser()
+ap.add_argument('--ep', type=int, required=True)
+ap.add_argument('--gates', default='[null, null]', help='JSON list of priors {centre:[n,e], normal:deg, z:h, width:w} or null')
+ap.add_argument('--skip', type=int, default=0, help='gates already passed in this episode')
+ap.add_argument('--speed', type=float, default=3.5)
+ap.add_argument('--gate-speed', type=float, default=2.5)
+ap.add_argument('--h', type=float, default=4.7)
+ap.add_argument('--dt', type=float, default=0.4)
+ap.add_argument('--max-sim', type=float, default=233.0)
+ap.add_argument('--map', default=None, help='npz of a previous occupancy grid to start from')
+ap.add_argument('--inflate', type=float, default=1.5)
+ap.add_argument('--no-land', action='store_true')
+A = ap.parse_args()
+
+GOAL = np.array([285.0, 0.0])
+RES = 0.5
+N0, E0 = -30.0, -90.0
+GN, GE = 700, 360
+hits = np.zeros((GN, GE), dtype=np.int32)
+if A.map:
+    hits += np.load(A.map)['hits']
+LOG = open(f'/hutian/repo/flightlog/ep{A.ep}.jsonl', 'a')
+gates = json.loads(A.gates)
+dets = [[] for _ in gates]          # depth-located detections per gate
+passed = A.skip
+hint = None                         # far orange sighting: a point to fly towards
+
+
+def cell(p):
+    return int(round((p[0] - N0) / RES)), int(round((p[1] - E0) / RES))
+
+
+def disk(r):
+    k = int(math.ceil(r / RES))
+    return [(i, j) for i in range(-k, k + 1) for j in range(-k, k + 1) if (i * i + j * j) * RES * RES <= r * r + 1e-9]
+
+
+def dilate(m, offs):
+    out = np.zeros_like(m)
+    H, W = m.shape
+    for i, j in offs:
+        out[max(0, i):H + min(0, i), max(0, j):W + min(0, j)] |= m[max(0, -i):H + min(0, -i), max(0, -j):W + min(0, -j)]
+    return out
+
+
+D_HARD, D_SOFT = disk(A.inflate), disk(A.inflate + 1.5)
+
+
+def plan(pos, tgt, extra):
+    """A* from pos towards tgt (clamped to 30 m); returns list of world points, best effort."""
+    v = tgt - pos
+    L = np.linalg.norm(v)
+    if L > 30.0:
+        tgt = pos + v * (30.0 / L)
+    c0, c1 = cell(pos), cell(tgt)
+    lo_i, hi_i = max(0, min(c0[0], c1[0]) - 40), min(GN, max(c0[0], c1[0]) + 41)
+    lo_j, hi_j = max(0, min(c0[1], c1[1]) - 40), min(GE, max(c0[1], c1[1]) + 41)
+    occ = hits[lo_i:hi_i, lo_j:hi_j] >= 4
+    for p in extra:
+        ci, cj = cell(p)
+        if lo_i <= ci < hi_i and lo_j <= cj < hi_j:
+            occ[ci - lo_i, cj - lo_j] = True
+    hard = dilate(occ, D_HARD)
+    soft = dilate(occ, D_SOFT)
+    s = (c0[0] - lo_i, c0[1] - lo_j)
+    g = (c1[0] - lo_i, c1[1] - lo_j)
+    H, W = occ.shape
+    g = (min(max(g[0], 0), H - 1), min(max(g[1], 0), W - 1))
+    hfun = lambda c: math.hypot(c[0] - g[0], c[1] - g[1])
+    openq = [(hfun(s), 0.0, s)]
+    came, cost = {s: None}, {s: 0.0}
+    best, bestd = s, hfun(s)
+    n_exp = 0
+    while openq and n_exp < 20000:
+        f, c, u = heapq.heappop(openq)
+        if c > cost[u] + 1e-9:
+            continue
+        n_exp += 1
+        d = hfun(u)
+        if d < bestd:
+            best, bestd = u, d
+        if u == g:
+            break
+        for di in (-1, 0, 1):
+            for dj in (-1, 0, 1):
+                if di == 0 and dj == 0:
+                    continue
+                w = (u[0] + di, u[1] + dj)
+                if not (0 <= w[0] < H and 0 <= w[1] < W):
+                    continue
+                if hard[w] and not hard[u]:      # may leave an inflated cell, never enter one
+                    continue
+                if occ[w]:
+                    continue
+                step = math.hypot(di, dj) * (1.0 + (2.0 if soft[w] else 0.0) + (6.0 if hard[w] else 0.0))
+                nc = c + step
+                if nc < cost.get(w, 1e18):
+                    cost[w] = nc
+                    came[w] = u
+                    heapq.heappush(openq, (nc + hfun(w), nc, w))
+    path = []
+    u = best
+    while u is not None:
+        path.append(u)
+        u = came[u]
+    path.reverse()
+    pts = [np.array([N0 + (c[0] + lo_i) * RES, E0 + (c[1] + lo_j) * RES]) for c in path]
+
+    def clear(a, b):
+        n = int(np.linalg.norm(b - a) / (RES * 0.5)) + 1
+        for t in np.linspace(0, 1, n + 1):
+            c = cell(a + (b - a) * t)
+            i, j = c[0] - lo_i, c[1] - lo_j
+            if not (0 <= i < H and 0 <= j < W) or soft[i, j]:
+                return False
+        return True
+    # string-pull the cell path into a few waypoints
+    out, i = [], 0
+    while i < len(pts) - 1:
+        j = len(pts) - 1
+        while j > i + 1 and not clear(pts[i], pts[j]):
+            j -= 1
+        out.append(pts[j])
+        i = j
+    return out, bestd * RES, bool(hard[s])
+
+
+def observe(a):
+    """Three camera views: update the occupancy grid, return gate detections."""
+    global hint
+    found = []
+    far = None
+    for yaw in (-60.0, 0.0, 60.0):
+        air.gimbal(pitch=0.0, yaw=yaw)
+        raw, _ = air.ask_raw('/member/camera/A1.jpg')
+        rgb = jpegdec.decode(raw)
+        d, _ = air.depth()
+        b = dict(a)
+        b['camera_pitch_deg'], b['camera_yaw_deg'] = 0.0, yaw
+        m = gate.mask_of(rgb)
+        mm = m.copy()
+        mm[1:, :] |= m[:-1, :]; mm[:-1, :] |= m[1:, :]; mm[:, 1:] |= m[:, :-1]; mm[:, :-1] |= m[:, 1:]
+        n, e, u = gate.rays(b)
+        hgt = a['height'] + u * d
+        ok = (d > 1.0) & (d < 18.0) & (hgt > max(1.2, a['height'] - 1.6)) & (hgt < a['height'] + 1.6) & ~mm
+        ii = np.round((a['north'] + n[ok] * d[ok] - N0) / RES).astype(int)
+        jj = np.round((a['east'] + e[ok] * d[ok] - E0) / RES).astype(int)
+        k = (ii >= 0) & (ii < GN) & (jj >= 0) & (jj < GE)
+        np.add.at(hits, (ii[k], jj[k]), 1)
+        if m.sum() >= 4:
+            g = gate.locate(b, rgb, d)
+            if g.get('n', 0) >= 25 and 'centre' in g:
+                found.append(g)
+            else:
+                brg = math.atan2(e[m].mean(), n[m].mean())
+                far = (math.degrees(brg), int(m.sum()))
+    return found, far
+
+
+def gate_est(i):
+    """Current estimate of gate i from prior + detections (closest-range detections dominate)."""
+    ds = sorted(dets[i], key=lambda g: g['range'])[:7]
+    if not ds:
+        return gates[i]
+    c = np.median(np.array([g['centre'] for g in ds]), axis=0)
+    nb = [math.radians(g['normal_bearing']) for g in ds]
+    nrm = math.degrees(math.atan2(np.mean(np.sin(nb)), np.mean(np.cos(nb))))
+    return {'centre': [float(c[0]), float(c[1])], 'normal': nrm, 'z': float(np.median([(g['zlo'] + g['zhi']) / 2 for g in ds])),
+            'width': float(np.median([g['width'] for g in ds])), 'n': len(dets[i])}
+
+
+def unit(deg):
+    return np.array([math.cos(math.radians(deg)), math.sin(math.radians(deg))])
+
+
+def oriented(g):
+    """Normal of gate g pointing in the direction of passage (towards the goal side)."""
+    nrm = unit(g['normal'])
+    c = np.array(g['centre'])
+    return nrm if nrm @ (GOAL - c) > 0 else -nrm
+
+
+s, a = air.a1()
+if a['state'] == 'landed':
+    air.cmd('takeoff')
+    for _ in range(12):
+        r = air.step(0.5)
+        s, a = air.a1()
+        if a['command'] and a['command']['status'] == 'done':
+            break
+mode = 'seek'
+t_wall = time.time()
+last_print = -1e9
+while True:
+    s, a = air.a1()
+    pos = np.array([a['north'], a['east']])
+    if s['phase'] != 'flying' or a['state'] not in ('flying',) or s['sim_time'] > A.max_sim:
+        print('STOP', s['phase'], a['state'], s['sim_time'], s.get('verdict'), flush=True)
+        break
+    found, far = observe(a)
+    known = [np.array(gate_est(i)['centre']) for i in range(len(gates)) if gate_est(i)]
+    for g in found:
+        c = np.array(g['centre'])
+        # assign to the nearest known gate, else to the first gate without an estimate that is not yet passed
+        idx = None
+        for i in range(len(gates)):
+            ge = gate_est(i)
+            if ge and np.linalg.norm(np.array(ge['centre']) - c) < 9.0:
+                idx = i
+                break
+        if idx is None:
+            for i in range(passed, len(gates)):
+                if not gate_est(i):
+                    idx = i
+                    break
+        if idx is not None:
+            dets[idx].append(g)
+    cur = gate_est(passed) if passed < len(gates) else None
+    extra = []
+    for i in range(len(gates)):
+        ge = gate_est(i)
+        if ge:
+            c, ax = np.array(ge['centre']), unit(ge['normal'] + 90.0)
+            extra += [c + ax * ge['width'] / 2, c - ax * ge['width'] / 2]
+    h = A.h
+    speed = A.speed
+    cmd_pts = None
+    if cur:
+        c, nrm = np.array(cur['centre']), oriented(cur)
+        sd = (pos - c) @ nrm
+        lat = abs((pos - c) @ np.array([-nrm[1], nrm[0]]))
+        pre, post = c - 7.0 * nrm, c + 7.0 * nrm
+        h = cur['z']
+        if mode == 'seek':
+            mode = 'approach'
+        if mode == 'approach' and np.linalg.norm(pos - pre) < 1.5 or (mode == 'approach' and -9 < sd < -2 and lat < 0.8):
+            mode = 'through'
+        if mode == 'through':
+            speed = A.gate_speed
+            if sd > 5.0:
+                passed += 1
+                mode = 'seek'
+                hint = None
+                print(f'PASSED gate {passed} at t={s["sim_time"]:.1f} est={json.dumps(cur)}', flush=True)
+                continue
+            cmd_pts = [p for p in (c - 3.0 * nrm, c, post) if (p - c) @ nrm > sd + 1.0]
+            tgt = post
+        else:
+            tgt = pre
+    else:
+        mode = 'seek' if passed < len(gates) else 'goal'
+        tgt = GOAL
+        if mode == 'seek':
+            if far:
+                hint = pos + 30.0 * unit(far[0])
+            if hint is not None and np.linalg.norm(hint - pos) < 5.0:
+                hint = None
+            if hint is not None:
+                tgt = hint
+    info = ''
+    if cmd_pts is None:
+        wp, miss, inside = plan(pos, tgt, extra)
+        cmd_pts = wp[:4]
+        info = f'miss={miss:.1f}{" INSIDE" if inside else ""}'
+        if not cmd_pts:
+            cmd_pts = [tgt]
+    dgoal = np.linalg.norm(GOAL - pos)
+    if mode == 'goal' and dgoal < 1.0 and math.hypot(a['velocity_north'], a['velocity_east']) < 0.7:
+        if A.no_land:
+            print('AT GOAL (no-land)', flush=True)
+            break
+        print('LANDING at', pos, 't', s['sim_time'], flush=True)
+        air.cmd('land')
+        for _ in range(60):
+            r = air.step(0.5)
+            s, a = air.a1()
+            LOG.write(json.dumps({'t': s['sim_time'], 'mode': 'land', 'north': a['north'], 'east': a['east'], 'height': a['height'], 'state': a['state'], 'arrived': a['arrived'], 'events': r['events']}) + '\n')
+            if a['state'] != 'flying' or s['phase'] != 'flying':
+                break
+        print('LANDED', s['phase'], a['state'], a['arrived'], a['north'], a['east'], s.get('verdict'), flush=True)
+        break
+    if mode == 'goal' and dgoal < 6.0:
+        speed = min(speed, 2.0)
+    near = min([o['distance'] for o in a['obstacles']] or [99.0])
+    if near < 2.0 and mode != 'through':
+        speed = min(speed, 2.2)
+    P = [[float(p[0]), float(p[1]), float(h)] for p in cmd_pts]
+    if len(P) == 1:
+        air.cmd('goto', north=P[0][0], east=P[0][1], height=P[0][2], speed=speed)
+    else:
+        air.cmd('path', points=P, speed=speed)
+    r = air.step(A.dt)
+    LOG.write(json.dumps({'t': s['sim_time'], 'mode': mode, 'passed': passed, 'pts': P, 'speed': speed, 'tgt': [float(tgt[0]), float(tgt[1])], 'far': far,
+                          'found': found, 'gate': cur, 'events': r['events'],
+                          **{k: a[k] for k in a if k not in ('goal', 'airframe', 'aircraft', 'contacts', 'goal_ground_m')}}) + '\n')
+    if s['sim_time'] - last_print >= 2.0 or r['events']:
+        last_print = s['sim_time']
+        print(f"t={s['sim_time']:.1f} {mode} p={passed} N={a['north']:.1f} E={a['east']:.1f} H={a['height']:.1f} v=({a['velocity_north']:.1f},{a['velocity_east']:.1f}) hdg={a['heading_deg']:.0f} rp=({a['roll_deg']:.0f},{a['pitch_deg']:.0f}) up={a['clearance_up_m']} near={near} tgt=({tgt[0]:.1f},{tgt[1]:.1f}) wp0=({P[0][0]:.1f},{P[0][1]:.1f}) {info} far={far} det={[len(x) for x in dets]} {[e['text'] for e in r['events']]}", flush=True)
+LOG.flush()
+np.savez_compressed(f'/hutian/repo/flightlog/ep{A.ep}_map.npz', hits=hits)
+json.dump({'gates': [gate_est(i) for i in range(len(gates))], 'passed': passed, 'dets': dets}, open(f'/hutian/repo/flightlog/ep{A.ep}_gates.json', 'w'))
+print('gates', json.dumps([gate_est(i) for i in range(len(gates))]), 'passed', passed, 'wall', round(time.time() - t_wall), flush=True)

@@ -1,0 +1,5 @@
+{"wall": 1796900293.3464665, "step": {"events": [], "phase": "flying", "sim_time": 5.36}, "tracks": {"phase": "flying", "sim_time": 5.4, "stations": {"tower-south": []}, "verdict": null}}
+{"wall": 1796900349.198673, "step": {"events": [], "phase": "flying", "sim_time": 5.56, "waiting_for": ["pilot-b"]}, "tracks": {"phase": "flying", "sim_time": 5.6, "stations": {"tower-south": []}, "verdict": null}}
+{"wall": 1796900436.9534523, "step": {"error": "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')"}, "tracks": {"error": "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')"}}
+{"wall": 1796900440.2937715, "step": {"error": "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')"}, "tracks": {"error": "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')"}}
+{"wall": 1796900443.6416802, "step": {"error": "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')"}, "tracks": {"error": "JSONDecodeError('Expecting value: line 1 column 1 (char 0)')"}}

@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Guarded goto for A1: step the lockstep clock in small slices, hover if an
+obstacle is sensed close ahead along the direction of travel.
+usage: go.py N E H SPEED [GUARD_M]"""
+import json, math, subprocess, sys
+
+def run(*a):
+    return subprocess.run(["ht-role", *a], capture_output=True, text=True).stdout
+
+def state():
+    j = json.loads(run("aircraft", "A1"))
+    return j, j["aircraft"][0]
+
+n, e, h, sp = map(float, sys.argv[1:5])
+guard = float(sys.argv[5]) if len(sys.argv) > 5 else 3.0
+run("fly", "A1", "goto", "--north", str(n), "--east", str(e), "--height", str(h), "--speed", str(sp))
+for i in range(400):
+    run("step", "--seconds", "0.5")
+    j, s = state()
+    dn, de = n - s["north"], e - s["east"]
+    dist = math.hypot(dn, de)
+    brg = math.degrees(math.atan2(de, dn)) % 360
+    near = [o for o in s["obstacles"]
+            if o["distance"] < guard and min(abs(o["bearing_deg"] - brg), 360 - abs(o["bearing_deg"] - brg)) <= 30]
+    if s["contacts"] or j["verdict"] or j["phase"] != "flying":
+        print("STOP", j["phase"], j["verdict"], s["contacts"]); break
+    if near and dist > 1.0:
+        run("fly", "A1", "hover"); print("GUARD", near); break
+    if dist < 0.6 and abs(h - s["height"]) < 0.5 and s.get("command", {}).get("status") == "done":
+        break
+print(f"t={j['sim_time']} N={s['north']:.1f} E={s['east']:.1f} H={s['height']:.1f} v=({s['velocity_north']:.1f},{s['velocity_east']:.1f}) hdg={s['heading_deg']}")
+print("obst:", " ".join(f"{o['bearing_deg']:.0f}@{o['distance']}^{o['rises_to']}" for o in s["obstacles"]))

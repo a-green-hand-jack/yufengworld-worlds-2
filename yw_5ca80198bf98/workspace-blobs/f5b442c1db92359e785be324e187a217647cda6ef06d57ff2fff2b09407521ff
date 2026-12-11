@@ -1,0 +1,44 @@
+"""Thin client for the airspace member routes (the same ones `ht-role` uses)."""
+import json
+import os
+import subprocess
+import urllib.error
+import urllib.request
+
+_URL = None
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def url():
+    global _URL
+    if _URL is None:
+        _URL = subprocess.check_output(['ht-resource', 'url', 'airspace'], text=True).strip().rstrip('/')
+    return _URL
+
+
+def ask(path, body=None):
+    request = urllib.request.Request(
+        url() + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''),
+                 'Content-Type': 'application/json'})
+    try:
+        with _OPENER.open(request, timeout=60) as answer:
+            return json.loads(answer.read())
+    except urllib.error.HTTPError as error:
+        raise RuntimeError(f'{path} answered {error.code}: {error.read().decode("utf-8", "replace")}') from None
+
+
+def status(name='A1'):
+    found = ask('/member/status')
+    row = [r for r in found['aircraft'] if r['aircraft'] == name][0]
+    return found, row
+
+
+def command(action, name='A1', **fields):
+    body = {'aircraft': name, 'action': action}
+    body.update({k: v for k, v in fields.items() if v is not None})
+    return ask('/member/command', body)
+
+
+def step(seconds):
+    return ask('/member/step', {'seconds': seconds})

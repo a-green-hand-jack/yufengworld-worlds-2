@@ -1,0 +1,9 @@
+#!/bin/sh
+# Keep tower's lockstep horizon ahead of the pilots and log the radar picture at each return.
+LOG=${1:-/tmp/log/tracks.jsonl}
+while :; do
+  s=$(timeout 300 ht-role step --seconds 4 2>&1)
+  t=$(ht-role tracks 2>&1)
+  printf '%s\n' "{\"step\": $s, \"tracks\": $t}" >> "$LOG"
+  case "$t" in *'"verdict": null'*) ;; *) break;; esac
+done

@@ -1,0 +1,45 @@
+"""Capture a frame (rgb + depth) and report orange (gate-coloured) blobs with bearing/elevation in world frame."""
+import sys, json
+import numpy as np
+sys.path.insert(0, '/hutian/repo/tools')
+import air, jpegdec, png
+
+
+def grab():
+    raw, _ = air.ask_raw('/member/camera/A1.jpg')
+    rgb = jpegdec.decode(raw)
+    d, _ = air.depth()
+    return rgb, d
+
+
+def gate_mask(rgb):
+    r, g, b = [rgb[..., k].astype(int) for k in range(3)]
+    return (r > 140) & (r - b > 70) & (r - g > 25) & (g - b > 15)
+
+
+def rays_world(a, cam_pitch, cam_yaw):
+    """Unit rays (north, east, up) for each pixel, using reported attitude and gimbal angles."""
+    u, v = np.meshgrid(np.arange(160), np.arange(90))
+    x, y = (u - 80.0) / 80.0, (v - 45.0) / 80.0
+    # camera frame: forward=1, right=x, down=y  -> body-ish (f, r, u)
+    f, r, up = np.ones_like(x), x, -y
+    cp, sp = np.cos(np.radians(cam_pitch)), np.sin(np.radians(cam_pitch))
+    f, up = f * cp - up * sp, f * sp + up * cp
+    yaw = np.radians(a['heading_deg'] + cam_yaw)
+    n = f * np.cos(yaw) - r * np.sin(yaw)
+    e = f * np.sin(yaw) + r * np.cos(yaw)
+    return n, e, up
+
+
+if __name__ == '__main__':
+    tag = sys.argv[1]
+    s, a = air.a1()
+    rgb, d = grab()
+    png.write_png(f'/tmp/{tag}.png', rgb, 5)
+    np.save(f'/tmp/{tag}_d.npy', d)
+    m = gate_mask(rgb)
+    ys, xs = np.nonzero(m)
+    print('pose', a['north'], a['east'], a['height'], a['heading_deg'], a['roll_deg'], a['pitch_deg'], 'gimbal', a['camera_pitch_deg'], a['camera_yaw_deg'])
+    print('orange px', int(m.sum()), (int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())) if len(xs) else None)
+    if len(xs):
+        print('depth at orange', np.round(d[m][d[m] > 0], 1)[:40])

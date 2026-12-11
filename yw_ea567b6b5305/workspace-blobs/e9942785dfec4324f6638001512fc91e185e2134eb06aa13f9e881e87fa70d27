@@ -1,0 +1,10 @@
+# Episode 1 (A1) - what I saw at the time
+
+- Takeoff from [0,0]; canopy underside measured ~9 m from north ~30 m on; flew at 4.6-4.9 m.
+- G1 located by camera (orange frame) + depth at about N35.5 E-23.5, opening ~2.7-7.0 m high, normal ~bearing 320-330.
+  Passed through its centre heading ~320 at sim t~23-26 s, no contacts.
+- G2 located at about N185.7 E3.2, opening ~2.7-7.0 m, normal ~bearing 309. Passed heading ~310 at t~98-104 s, no contacts.
+- Trunks avoided at N~122 E-9, N~216 E0, N~236 E-5, N~271 E0 (forward depth-tube check, tools/leg.py).
+- goto held track against the reported wind [-1.1, 3.0, 0]; no large drift seen.
+- Landed at N285.28 E0.01 at t=160.4 s: environment reported "episode 1 ended (arrived)", distance to goal 0.3 m.
+- Gate passage is my own reading from position vs. measured gate centres; the verdict is the environment's.

@@ -1,0 +1,152 @@
+"""Online occupancy grid from depth sweeps (polar scan -> log-odds grid)."""
+import math, zlib, struct
+import numpy as np
+
+RES = 0.5
+N0, N1 = -40.0, 330.0
+E0, E1 = -160.0, 160.0
+NN = int((N1 - N0) / RES)
+NE = int((E1 - E0) / RES)
+FX = 160.0; CX = 160.0; CY = 90.0
+_u, _v = np.meshgrid(np.arange(320), np.arange(180))
+_XC = ((_u - CX) / FX).astype(np.float32)   # right
+_YC = ((_v - CY) / FX).astype(np.float32)   # down
+MOUNT = (0.25, 0.0, 0.05)  # forward, right, down(-up)
+
+
+def body_to_world(f, r, d, roll, pitch, yaw):
+    """body (fwd,right,down) -> world (north,east,down); angles in radians."""
+    cr, sr = math.cos(roll), math.sin(roll)
+    cp, sp = math.cos(pitch), math.sin(pitch)
+    cy, sy = math.cos(yaw), math.sin(yaw)
+    # Rx(roll)
+    r1 = r * cr - d * sr
+    d1 = r * sr + d * cr
+    # Ry(pitch)
+    f2 = f * cp + d1 * sp
+    d2 = -f * sp + d1 * cp
+    # Rz(yaw)
+    n = f2 * cy - r1 * sy
+    e = f2 * sy + r1 * cy
+    return n, e, d2
+
+
+def project(depth, a, gp_deg, gy_deg):
+    """depth image -> (dn, de, dh, valid) relative to aircraft, dh up-positive."""
+    Z = depth
+    valid = Z > 0.1
+    F = Z; R = _XC * Z; D = _YC * Z
+    gp = math.radians(gp_deg); gy = math.radians(gy_deg)
+    f1 = F * math.cos(gp) + D * math.sin(gp)
+    d1 = -F * math.sin(gp) + D * math.cos(gp)
+    f2 = f1 * math.cos(gy) - R * math.sin(gy) + MOUNT[0]
+    r2 = f1 * math.sin(gy) + R * math.cos(gy)
+    n, e, d = body_to_world(f2, r2, d1 + MOUNT[2], math.radians(a['roll_deg']),
+                            math.radians(a['pitch_deg']), math.radians(a['heading_deg']))
+    return n, e, -d, valid
+
+
+class Grid:
+    def __init__(self):
+        self.lo = np.zeros((NN, NE), np.float32)      # log-odds
+        self.seen = np.zeros((NN, NE), bool)
+
+    @staticmethod
+    def idx(n, e):
+        return ((np.asarray(n) - N0) / RES).astype(int), ((np.asarray(e) - E0) / RES).astype(int)
+
+    def integrate_scan(self, pn, pe, bearings_deg, r_hit, r_free, hit_w=1.0, free_w=0.35):
+        """bearings (deg), r_hit (inf where none), r_free: carve limit per beam."""
+        b = np.radians(bearings_deg)
+        cb, sb = np.cos(b), np.sin(b)
+        has = np.isfinite(r_hit)
+        r_end = np.where(has, np.minimum(r_hit - 0.6, r_free), r_free)
+        rs = np.arange(0.0, 30.0, RES * 0.7)
+        rr = rs[None, :]
+        m = rr < r_end[:, None]
+        n = pn + rr * cb[:, None]; e = pe + rr * sb[:, None]
+        i, j = self.idx(n[m], e[m])
+        ok = (i >= 0) & (i < NN) & (j >= 0) & (j < NE)
+        free = np.zeros((NN, NE), bool)
+        free[i[ok], j[ok]] = True
+        occ = np.zeros((NN, NE), bool)
+        if has.any():
+            hn = pn + r_hit[has] * cb[has]; he = pe + r_hit[has] * sb[has]
+            i, j = self.idx(hn, he)
+            ok = (i >= 0) & (i < NN) & (j >= 0) & (j < NE)
+            occ[i[ok], j[ok]] = True
+        free &= ~occ
+        self.lo[free] -= free_w
+        self.lo[occ] += hit_w
+        np.clip(self.lo, -2.0, 4.0, out=self.lo)
+        self.seen |= free | occ
+
+
+def polar_scan(sweeps, a, band, bin_deg=1.0, pct=30, max_r=30.0):
+    """sweeps: list of (depth, gp, gy). Returns bearings, r_hit (inf none), observed mask."""
+    nb = int(360 / bin_deg)
+    allb = []; allr = []
+    observed = np.zeros(nb, bool)
+    for depth, gp, gy in sweeps:
+        n, e, h, valid = project(depth, a, gp, gy)
+        hz = a['agl_m'] + h
+        m = valid & (hz > band[0]) & (hz < band[1])
+        r = np.hypot(n, e)
+        m &= r < max_r
+        bb = (np.degrees(np.arctan2(e[m], n[m])) % 360.0)
+        allb.append(bb); allr.append(r[m])
+        c = (a['heading_deg'] + gy) % 360.0
+        k = (np.arange(int(-44 / bin_deg), int(44 / bin_deg) + 1) + int(round(c / bin_deg))) % nb
+        observed[k] = True
+    bb = np.concatenate(allb); rr = np.concatenate(allr)
+    r_hit = np.full(nb, np.inf)
+    cnt = np.zeros(nb, int)
+    if len(bb):
+        k = (bb / bin_deg).astype(int) % nb
+        order = np.argsort(k, kind='stable')
+        k = k[order]; rr = rr[order]
+        starts = np.searchsorted(k, np.arange(nb)); ends = np.searchsorted(k, np.arange(nb), side='right')
+        for q in np.unique(k):
+            seg = rr[starts[q]:ends[q]]
+            cnt[q] = len(seg)
+            if len(seg) >= 6:
+                r_hit[q] = np.percentile(seg, pct)
+    bearings = (np.arange(nb) + 0.5) * bin_deg
+    return bearings, r_hit, observed, cnt
+
+
+def write_png(path, rgb):
+    h, w, _ = rgb.shape
+    raw = b''.join(b'\x00' + rgb[y].tobytes() for y in range(h))
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                           + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+
+
+def render(grid, path, pos=None, track=None, plan=None, window=None, scale=1):
+    """north up, east right."""
+    img = np.full((NN, NE, 3), 128, np.uint8)
+    img[grid.seen & (grid.lo < 0)] = (235, 235, 235)
+    img[grid.lo > 0.5] = (0, 0, 0)
+    def put(n, e, col, rad=0):
+        i, j = Grid.idx(n, e)
+        for di in range(-rad, rad + 1):
+            for dj in range(-rad, rad + 1):
+                ii = np.clip(i + di, 0, NN - 1); jj = np.clip(j + dj, 0, NE - 1)
+                img[ii, jj] = col
+    if plan is not None and len(plan):
+        p = np.asarray(plan); put(p[:, 0], p[:, 1], (0, 160, 0))
+    if track is not None and len(track):
+        t = np.asarray(track); put(t[:, 0], t[:, 1], (0, 0, 255))
+    put(np.array([285.0]), np.array([0.0]), (0, 200, 0), 2)
+    if pos is not None:
+        put(np.array([pos[0]]), np.array([pos[1]]), (255, 0, 0), 1)
+    if window is not None:
+        n_lo, n_hi, e_lo, e_hi = window
+        i0, j0 = Grid.idx(n_lo, e_lo); i1, j1 = Grid.idx(n_hi, e_hi)
+        img = img[max(i0, 0):i1, max(j0, 0):j1]
+    img = img[::-1]
+    if scale > 1:
+        img = np.repeat(np.repeat(img, scale, 0), scale, 1)
+    write_png(path, np.ascontiguousarray(img))

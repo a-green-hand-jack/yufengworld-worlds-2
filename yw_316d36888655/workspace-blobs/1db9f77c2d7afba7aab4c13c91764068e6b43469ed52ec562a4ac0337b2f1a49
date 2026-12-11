@@ -1,0 +1,140 @@
+"""Minimal baseline JPEG decoder (numpy), enough for the onboard camera frames."""
+import numpy as np
+
+_ZZ = np.array([0, 1, 8, 16, 9, 2, 3, 10, 17, 24, 32, 25, 18, 11, 4, 5, 12, 19, 26, 33, 40, 48, 41, 34, 27, 20,
+                13, 6, 7, 14, 21, 28, 35, 42, 49, 56, 57, 50, 43, 36, 29, 22, 15, 23, 30, 37, 44, 51, 58, 59,
+                52, 45, 38, 31, 39, 46, 53, 60, 61, 54, 47, 55, 62, 63])
+_k = np.arange(8)
+_C = np.cos((2 * _k[:, None] + 1) * _k[None, :] * np.pi / 16) * np.where(_k == 0, np.sqrt(0.5), 1.0)[None, :] * 0.5
+
+
+class _Bits:
+    def __init__(self, data):
+        self.d, self.p, self.buf, self.n = data, 0, 0, 0
+
+    def bit(self):
+        if self.n == 0:
+            b = self.d[self.p]; self.p += 1
+            if b == 0xFF:
+                nxt = self.d[self.p]
+                if nxt == 0:
+                    self.p += 1
+                elif 0xD0 <= nxt <= 0xD7:
+                    self.p += 1
+                    b = self.d[self.p]; self.p += 1
+                    if b == 0xFF and self.d[self.p] == 0:
+                        self.p += 1
+            self.buf, self.n = b, 8
+        self.n -= 1
+        return (self.buf >> self.n) & 1
+
+    def bits(self, k):
+        v = 0
+        for _ in range(k):
+            v = (v << 1) | self.bit()
+        return v
+
+    def align(self):
+        self.n = 0
+
+
+def _huff(counts, symbols):
+    table, code, i = {}, 0, 0
+    for length in range(1, 17):
+        for _ in range(counts[length - 1]):
+            table[(length, code)] = symbols[i]; i += 1; code += 1
+        code <<= 1
+    return table
+
+
+def _sym(br, table):
+    code = 0
+    for length in range(1, 17):
+        code = (code << 1) | br.bit()
+        s = table.get((length, code))
+        if s is not None:
+            return s
+    raise ValueError('bad huffman code')
+
+
+def _ext(v, t):
+    return v if t == 0 or v >= (1 << (t - 1)) else v - (1 << t) + 1
+
+
+def decode(data):
+    data = bytes(data)
+    p, qt, ht, comps, ri = 2, {}, {}, [], 0
+    while True:
+        assert data[p] == 0xFF, 'marker'
+        m = data[p + 1]; ln = (data[p + 2] << 8) | data[p + 3]; seg = data[p + 4:p + 2 + ln]
+        if m == 0xDB:
+            q = 0
+            while q < len(seg):
+                pq, tq = seg[q] >> 4, seg[q] & 15; q += 1
+                if pq:
+                    t = np.frombuffer(seg[q:q + 128], '>u2').astype(np.int32); q += 128
+                else:
+                    t = np.frombuffer(seg[q:q + 64], 'u1').astype(np.int32); q += 64
+                qt[tq] = t
+        elif m == 0xC0 or m == 0xC1:
+            H, W, nc = (seg[1] << 8) | seg[2], (seg[3] << 8) | seg[4], seg[5]
+            comps = [dict(id=seg[6 + 3 * i], h=seg[7 + 3 * i] >> 4, v=seg[7 + 3 * i] & 15, tq=seg[8 + 3 * i])
+                     for i in range(nc)]
+        elif m == 0xC2:
+            raise ValueError('progressive JPEG not supported')
+        elif m == 0xC4:
+            q = 0
+            while q < len(seg):
+                tc, th = seg[q] >> 4, seg[q] & 15
+                counts = list(seg[q + 1:q + 17]); n = sum(counts)
+                ht[(tc, th)] = _huff(counts, list(seg[q + 17:q + 17 + n])); q += 17 + n
+        elif m == 0xDD:
+            ri = (seg[0] << 8) | seg[1]
+        elif m == 0xDA:
+            ns = seg[0]
+            for i in range(ns):
+                c = next(c for c in comps if c['id'] == seg[1 + 2 * i])
+                c['td'], c['ta'] = seg[2 + 2 * i] >> 4, seg[2 + 2 * i] & 15
+            p += 2 + ln
+            break
+        p += 2 + ln
+    hmax, vmax = max(c['h'] for c in comps), max(c['v'] for c in comps)
+    mw, mh = -(-W // (8 * hmax)), -(-H // (8 * vmax))
+    for c in comps:
+        c['plane'] = np.zeros((mh * c['v'] * 8, mw * c['h'] * 8)); c['pred'] = 0
+    br = _Bits(data[p:])
+    for mcu in range(mw * mh):
+        if ri and mcu and mcu % ri == 0:
+            br.align()
+            for c in comps:
+                c['pred'] = 0
+        my, mx = divmod(mcu, mw)
+        for c in comps:
+            dc, ac, q = ht[(0, c['td'])], ht[(1, c['ta'])], qt[c['tq']]
+            for by in range(c['v']):
+                for bx in range(c['h']):
+                    blk = np.zeros(64)
+                    t = _sym(br, dc)
+                    c['pred'] += _ext(br.bits(t), t) if t else 0
+                    blk[0] = c['pred'] * q[0]
+                    k = 1
+                    while k < 64:
+                        rs = _sym(br, ac); r, s = rs >> 4, rs & 15
+                        if s == 0:
+                            if r != 15:
+                                break
+                            k += 16
+                            continue
+                        k += r
+                        blk[_ZZ[k]] = _ext(br.bits(s), s) * q[k]; k += 1
+                    y0, x0 = (my * c['v'] + by) * 8, (mx * c['h'] + bx) * 8
+                    c['plane'][y0:y0 + 8, x0:x0 + 8] = _C @ blk.reshape(8, 8) @ _C.T + 128
+    planes = []
+    for c in comps:
+        pl = np.repeat(np.repeat(c['plane'], vmax // c['v'], 0), hmax // c['h'], 1)[:H, :W]
+        planes.append(pl)
+    if len(planes) == 1:
+        return np.clip(np.stack([planes[0]] * 3, -1), 0, 255).astype(np.uint8)
+    Y, Cb, Cr = planes[0], planes[1] - 128, planes[2] - 128
+    rgb = np.stack([Y + 1.402 * Cr, Y - 0.344136 * Cb - 0.714136 * Cr, Y + 1.772 * Cb], -1)
+    return np.clip(rgb, 0, 255).astype(np.uint8)

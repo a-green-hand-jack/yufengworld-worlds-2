@@ -1,0 +1,59 @@
+#!/usr/bin/env python3
+"""Keep tower's lockstep horizon ahead of the pilots and log the radar picture.
+
+Runs as a local-compute job so the clock is not held by tower between turns.
+Each line of the log is one return of `ht-role step` with the tracks read after it.
+"""
+import itertools, json, math, subprocess, sys, time
+
+LOG = sys.argv[1] if len(sys.argv) > 1 else "/hutian/log/tracks.jsonl"
+NEAR_H, NEAR_V = 15.0, 3.0  # metres: a pair closer than both is called
+
+
+def call(*args, timeout=300):
+    try:
+        out = subprocess.run(["ht-role", *args], capture_output=True, text=True, timeout=timeout).stdout
+        return json.loads(out)
+    except Exception as exc:  # the log keeps what failed
+        return {"error": repr(exc)}
+
+
+def aircraft(tracks):
+    seen = {}
+    for station in (tracks.get("stations") or {}).values():
+        for t in station if isinstance(station, list) else station.values():
+            if isinstance(t, dict):
+                seen[t.get("id") or t.get("aircraft") or t.get("name")] = t
+    return seen
+
+
+called, errors = False, 0
+while True:
+    step = call("step", "--seconds", "4")
+    tracks = call("tracks")
+    with open(LOG, "a") as f:
+        f.write(json.dumps({"wall": time.time(), "step": step, "tracks": tracks}) + "\n")
+    seen = aircraft(tracks)
+    print("sim", tracks.get("sim_time"), "tracks", sorted(map(str, seen)), "events", step.get("events"), flush=True)
+    if "error" in step or "error" in tracks:
+        errors += 1
+        if errors > 20:
+            print("HUTIAN_WAKE: stepper cannot reach the airspace", step, tracks, flush=True)
+            break
+        time.sleep(3)
+        continue
+    errors = 0
+    if tracks.get("verdict") is not None or tracks.get("phase") not in ("flying", None):
+        print("HUTIAN_WAKE: flight ended", json.dumps(tracks.get("verdict")), flush=True)
+        break
+    if step.get("events") and not called:
+        called = True
+        print("HUTIAN_WAKE: event", json.dumps(step["events"]), flush=True)
+    for (a, ta), (b, tb) in itertools.combinations(seen.items(), 2):
+        try:
+            pa, pb = ta["position"], tb["position"]
+            if math.hypot(pa[0] - pb[0], pa[1] - pb[1]) < NEAR_H and abs(pa[2] - pb[2]) < NEAR_V and not called:
+                called = True
+                print("HUTIAN_WAKE: close pair", a, pa, b, pb, "sim", tracks.get("sim_time"), flush=True)
+        except Exception:
+            pass

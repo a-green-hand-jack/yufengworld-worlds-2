@@ -1,0 +1,20 @@
+# Flight record: A1, scene s1-turbulent-zigzag-gauntlet
+
+- Verdict (environment): **timeout** at sim 110.0 s; A1 **not arrived**, final distance to goal 46.7 m (goal (40, 0)).
+- Final pose: north -5.97 m, east 8.44 m, height 5.23 m, heading ~240 deg, state flying (no crash, no contact).
+- Model time used for the episode: ~157 s of my own model time.
+
+## What I did
+1. Takeoff to 3 m; forward camera showed a baffle ~7 m ahead with an opening to the right.
+2. Goto steps northeast/east, then south-east through the gap; the aircraft reached a pocket about 6 m east of the start line.
+3. From ~sim 22 s, eastward velocity and goto commands produced almost no horizontal motion and yaw commands tracked poorly; the flight stayed in narrow channels with walls 0.6-2 m away on several sides.
+4. Between sim 40 s and 80 s I moved south and then north-east/west and attempted to turn to heading 90 (east); yaw tracking lagged badly (turn commands took several seconds and sometimes went the other way).
+5. Hovered from sim 80 s until the time limit; no further progress was possible in the remaining time.
+
+## What I saw myself, apart from the environment's record
+- Camera (forward, pitch 0) at takeoff: baffle directly ahead about 7 m, open ground to the right beyond about 14 m.
+- Obstacle readings are body-frame bearings (0 = forward), not world bearings; I misread them early on and that cost time.
+- `clearance_up_m` read 0.4-1.2 m at heights of 3-5 m with nothing visible above; I did not trust it.
+
+## Not achieved
+- No arrival, no landing at the goal area. The mission objective is not met in this episode.

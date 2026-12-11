@@ -1,0 +1,30 @@
+import air, json, time, sys
+import numpy as np
+tag = sys.argv[1]
+legs = json.loads(sys.argv[2])   # [[n,e,h,speed,heading],...]
+log = open(f'/hutian/repo/logs/{tag}_log.jsonl', 'a')
+air.gimbal(pitch=0, yaw=0)
+k = 0
+for (n, e, h, sp, hd) in legs:
+    air.cmd('turn', heading_deg=hd, yaw_rate=120)
+    for _ in range(20):
+        s = air.status()
+        if abs((s['heading_deg'] - hd + 180) % 360 - 180) < 2.5: break
+        time.sleep(0.15)
+    print(air.cmd('goto', north=n, east=e, height=h, speed=sp))
+    tl = 0
+    while True:
+        s = air.status(); log.write(json.dumps(s) + '\n')
+        if s['sim_time'] - tl >= 1.0:
+            tl = s['sim_time']
+            d, t = air.depth(); np.save(f'/hutian/repo/logs/{tag}_{k:03d}_d.npy', d)
+            air.jpg(f'/hutian/repo/logs/{tag}_{k:03d}.jpg')
+            s['img'] = k; s['img_t'] = t; log.write(json.dumps(s) + '\n'); log.flush()
+            ob = {int(o['bearing_deg']): o['distance'] for o in s['obstacles']}
+            print(k, s['sim_time'], round(s['north'], 1), round(s['east'], 1), s['height'], round(s['heading_deg']),
+                  'v', s['velocity_north'], s['velocity_east'], 'ob0/90/270', ob.get(0), ob.get(90), ob.get(270),
+                  'up', s['clearance_up_m'], s['command']['status'], s['state'], flush=True)
+            k += 1
+        if s['command'] and s['command']['status'] != 'running': break
+        if s['phase'] != 'flying' or s['state'] != 'flying': print(s['phase'], s['state'], s['verdict']); sys.exit()
+        time.sleep(0.1)

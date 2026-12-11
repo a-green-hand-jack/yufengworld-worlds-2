@@ -1,0 +1,59 @@
+{"step": {"sim_time": 0.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 0.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 0.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 0.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 0.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 0.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 0.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 0.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 1.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 1.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 1.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 1.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 2.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 2.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 2.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 2.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 3.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 3.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 3.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 3.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 4.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 4.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 4.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 4.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 5.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 5.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 5.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 5.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 6.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 6.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 6.4, "phase": "flying", "events": [], "waiting_for": ["pilot-b"]}, "tracks": {"sim_time": 6.4, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 6.4, "phase": "flying", "events": [], "waiting_for": ["pilot-b"]}, "tracks": {"sim_time": 6.4, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 6.9, "phase": "flying", "events": []}, "tracks": {"sim_time": 6.9, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 7.4, "phase": "flying", "events": []}, "tracks": {"sim_time": 7.4, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 7.9, "phase": "flying", "events": []}, "tracks": {"sim_time": 7.9, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 8.4, "phase": "flying", "events": []}, "tracks": {"sim_time": 8.4, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 8.9, "phase": "flying", "events": []}, "tracks": {"sim_time": 8.9, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 9.4, "phase": "flying", "events": []}, "tracks": {"sim_time": 9.4, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 9.9, "phase": "flying", "events": []}, "tracks": {"sim_time": 9.9, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 10.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a", "tower-south"]}, "tracks": {"sim_time": 10.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 10.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a", "tower-south"]}, "tracks": {"sim_time": 10.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 10.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 10.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 11.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 11.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 11.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 11.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 12.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 12.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 12.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 12.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 13.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 13.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 13.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 13.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 14.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 14.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 14.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 14.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 15.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 15.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 15.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 15.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 16.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.3, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 16.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.3, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 16.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.3, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 16.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.3, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 16.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.3, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 16.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.3, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 16.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 16.8, "phase": "flying", "events": []}, "tracks": {"sim_time": 16.8, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 17.3, "phase": "flying", "events": []}, "tracks": {"sim_time": 17.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 17.8, "phase": "flying", "events": []}, "tracks": {"sim_time": 17.8, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 18.3, "phase": "flying", "events": []}, "tracks": {"sim_time": 18.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 18.8, "phase": "flying", "events": []}, "tracks": {"sim_time": 18.8, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 19.3, "phase": "flying", "events": []}, "tracks": {"sim_time": 19.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 19.8, "phase": "flying", "events": []}, "tracks": {"sim_time": 19.8, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 20.3, "phase": "flying", "events": []}, "tracks": {"sim_time": 20.3, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 20.8, "phase": "flying", "events": []}, "tracks": {"sim_time": 20.8, "phase": "flying", "stations": {"tower-north": [{"aircraft": "A2", "north": 128.0, "east": 2.5, "height": 3.0, "speed": 8.0, "climb": 0.0, "heading_deg": 90.0, "seen_seconds_ago": 0.1}]}, "verdict": null}}
+{"step": {"sim_time": 21.3, "phase": "flying", "events": []}, "tracks": {"sim_time": 21.3, "phase": "flying", "stations": {"tower-north": [{"aircraft": "A2", "north": 128.0, "east": 2.5, "height": 3.0, "speed": 8.0, "climb": 0.0, "heading_deg": 90.0, "seen_seconds_ago": 0.6}]}, "verdict": null}}
+{"step": {"sim_time": 21.8, "phase": "flying", "events": []}, "tracks": {"sim_time": 21.8, "phase": "flying", "stations": {"tower-north": [{"aircraft": "A2", "north": 128.0, "east": 2.5, "height": 3.0, "speed": 8.0, "climb": 0.0, "heading_deg": 90.0, "seen_seconds_ago": 1.1}]}, "verdict": null}}
+{"step": {"sim_time": 22.3, "phase": "flying", "events": []}, "tracks": {"sim_time": 22.3, "phase": "flying", "stations": {"tower-north": [{"aircraft": "A2", "north": 128.0, "east": 2.5, "height": 3.0, "speed": 8.0, "climb": 0.0, "heading_deg": 90.0, "seen_seconds_ago": 1.6}]}, "verdict": null}}
+{"step": {"sim_time": 22.8, "phase": "flying", "events": []}, "tracks": {"sim_time": 22.8, "phase": "flying", "stations": {"tower-north": [{"aircraft": "A2", "north": 128.0, "east": 2.5, "height": 3.0, "speed": 8.0, "climb": 0.0, "heading_deg": 90.0, "seen_seconds_ago": 2.1}]}, "verdict": null}}
+{"step": {"sim_time": 22.8, "phase": "flying", "events": [], "waiting_for": ["pilot-b"]}, "tracks": {"sim_time": 22.8, "phase": "flying", "stations": {"tower-north": [{"aircraft": "A2", "north": 128.0, "east": 2.5, "height": 3.0, "speed": 8.0, "climb": 0.0, "heading_deg": 90.0, "seen_seconds_ago": 2.1}]}, "verdict": null}}
+{"step": {"sim_time": 22.8, "phase": "flying", "events": [], "waiting_for": ["pilot-b"]}, "tracks": {"sim_time": 22.8, "phase": "flying", "stations": {"tower-north": [{"aircraft": "A2", "north": 128.0, "east": 2.5, "height": 3.0, "speed": 8.0, "climb": 0.0, "heading_deg": 90.0, "seen_seconds_ago": 2.1}]}, "verdict": null}}

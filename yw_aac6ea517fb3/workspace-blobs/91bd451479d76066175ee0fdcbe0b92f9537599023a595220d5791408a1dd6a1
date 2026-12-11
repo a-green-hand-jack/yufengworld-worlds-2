@@ -1,0 +1,539 @@
+#!/usr/bin/env python3
+"""Onboard explorer for A1: occupancy grid from the depth camera, optimistic
+A* to the goal through unknown space (frontiers), pure-pursuit velocity control.
+
+Lockstep loop: sense (3 gimbal views at 0 s) -> map -> plan -> command -> step.
+State (the map) is saved to disk so a run can be stopped and resumed.
+"""
+import argparse
+import heapq
+import json
+import math
+import os
+import struct
+import sys
+import time
+import zlib
+
+import numpy as np
+
+import api
+import geom
+
+NAME = 'A1'
+RES = 0.5                       # mapping resolution (m)
+N_MIN, N_MAX = -50.0, 390.0
+E_MIN, E_MAX = -140.0, 140.0
+NN = int((N_MAX - N_MIN) / RES)
+NE = int((E_MAX - E_MIN) / RES)
+L_OCC, L_FREE = 0.6, -0.3
+L_LO, L_HI = -2.5, 3.5
+DEPTH_MIN = 6.0                 # the stereo depth gives nothing nearer
+BAND = 1.3                      # half height of the slab mapped around the flight height
+NR_RANGE = 20.0                 # how far a no-return ray is trusted free
+INF = float('inf')
+
+
+def cell(n, e):
+    return ((np.asarray(n) - N_MIN) / RES).astype(np.int32), ((np.asarray(e) - E_MIN) / RES).astype(np.int32)
+
+
+class Mapper:
+    def __init__(self, path):
+        self.path = path
+        if path and os.path.exists(path):
+            self.L = np.load(path)
+        else:
+            self.L = np.zeros((NN, NE), dtype=np.float32)
+        self.rpath = path.replace('map.npy', 'roof.npy') if path else None
+        if self.rpath and os.path.exists(self.rpath):
+            self.R = np.load(self.rpath)
+        else:
+            self.R = np.zeros((NN, NE), dtype=np.float32)
+
+    def save(self):
+        if self.path:
+            tmp = self.path + '.tmp.npy'
+            np.save(tmp, self.L)
+            os.replace(tmp, self.path)
+            np.save(tmp, self.R)
+            os.replace(tmp, self.rpath)
+
+    def integrate(self, st, views, lidar, h_ref):
+        """views: list of (depth, cam_yaw). lidar: dict sector index -> distance."""
+        free = np.zeros(self.L.shape, dtype=bool)
+        roof_now = np.zeros(self.L.shape, dtype=bool)
+        hits_i, hits_j, hits_w = [], [], []
+        n0, e0 = st['north'], st['east']
+        stats = {'hit': 0, 'nr': 0}
+        for depth, yaw in views:
+            n, e, h, rays = geom.points(depth, st, yaw, 0.0)
+            valid = depth > 0
+            rh = np.hypot(rays[..., 0], rays[..., 1])
+            central = np.abs(rays[..., 2]) < rh * math.tan(math.radians(2.6))
+            cen_n = np.maximum(central.sum(axis=0), 1)
+            cen_valid = (central & valid).sum(axis=0) / cen_n
+            # bearing of each column from its near-horizontal rays
+            bn = (rays[..., 0] * central).sum(axis=0)
+            be = (rays[..., 1] * central).sum(axis=0)
+            has_cen = central.sum(axis=0) >= 3
+            bearing = np.arctan2(be, bn)
+            rng = np.hypot(n - n0, e - e0)
+            band = valid & (np.abs(h - h_ref) < BAND) & (rng > DEPTH_MIN * 0.8)
+            cnt = band.sum(axis=0)
+            # a roof over the street: returns well above the slab on rays that climb
+            roofpt = valid & (h > h_ref + 2.5) & (h < 19.0) & (rng < 16.0) & (-rays[..., 2] > rh * 0.21)
+            if roofpt.any():
+                ri, rj = cell(n[roofpt], e[roofpt])
+                okr = (ri >= 0) & (ri < NN) & (rj >= 0) & (rj < NE)
+                roof_now[ri[okr], rj[okr]] = True
+            rr = np.where(band, rng, np.nan)
+            with np.errstate(all='ignore'):
+                import warnings
+                with warnings.catch_warnings():
+                    warnings.simplefilter('ignore')
+                    r25 = np.nanpercentile(rr, 25, axis=0)
+            hit = has_cen & (cnt >= 4) & (cen_valid >= 0.5) & np.isfinite(r25)
+            nr = has_cen & (cen_valid < 0.3) & (cnt < 4)
+            stats['hit'] += int(hit.sum())
+            stats['nr'] += int(nr.sum())
+            # ray sampling
+            s = np.arange(0.25, 30.0, 0.25, dtype=np.float32)[None, :]
+            cb, sb = np.cos(bearing)[:, None], np.sin(bearing)[:, None]
+            ci, cj = cell(n0 + s * cb, e0 + s * sb)
+            inside = (ci >= 0) & (ci < NN) & (cj >= 0) & (cj < NE)
+            ci = np.clip(ci, 0, NN - 1)
+            cj = np.clip(cj, 0, NE - 1)
+            # hit columns: free up to the hit less a margin growing with range
+            r_end = np.where(hit, r25 - (0.8 + 0.04 * np.nan_to_num(r25)), 0.0)[:, None]
+            m_hit = inside & (s < r_end)
+            # no-return columns: free from the blind range to NR_RANGE, capped by the lidar sector,
+            # never through a cell already held occupied
+            sector = np.round(np.degrees(bearing) / 30.0).astype(int) % 12
+            lid = np.array([lidar.get(int(k), 99.0) for k in sector])
+            nr_end = np.where(nr, np.minimum(NR_RANGE, lid - 2.0), 0.0)[:, None]
+            occ_along = self.L[ci, cj] > L_OCC
+            blocked = np.cumsum(occ_along, axis=1) > 0
+            m_nr = inside & (s >= DEPTH_MIN) & (s < nr_end) & ~blocked
+            m = m_hit | m_nr
+            free[ci[m], cj[m]] = True
+            # hits
+            hc = np.where(hit)[0]
+            hi, hj = cell(n0 + r25[hc] * np.cos(bearing[hc]), e0 + r25[hc] * np.sin(bearing[hc]))
+            ok = (hi >= 0) & (hi < NN) & (hj >= 0) & (hj < NE)
+            hits_i.append(hi[ok])
+            hits_j.append(hj[ok])
+            hits_w.append(np.where(r25[hc][ok] < 16.0, 0.9, 0.5))
+        occ_now = np.zeros(self.L.shape, dtype=np.float32)
+        if hits_i:
+            hi = np.concatenate(hits_i)
+            hj = np.concatenate(hits_j)
+            hw = np.concatenate(hits_w)
+            np.maximum.at(occ_now, (hi, hj), hw)
+        free &= occ_now == 0
+        self.L[free] -= 0.4
+        self.L += occ_now
+        np.clip(self.L, L_LO, L_HI, out=self.L)
+        self.R[roof_now] += 1.0
+        return stats
+
+    def mark_roof(self, n, e, radius=2.5):
+        i0, j0 = cell(n, e)
+        r = int(radius / RES)
+        self.R[max(i0 - r, 0):i0 + r + 1, max(j0 - r, 0):j0 + r + 1] += 2.0
+
+    def mark_blob(self, n, e, radius=1.0, value=2.0):
+        i0, j0 = cell(n, e)
+        r = int(radius / RES)
+        self.L[max(i0 - r, 0):i0 + r + 1, max(j0 - r, 0):j0 + r + 1] = value
+
+    def planning_layers(self):
+        """1 m grid: occupied, known-free."""
+        L = self.L
+        a = L.reshape(NN // 2, 2, NE // 2, 2)
+        occ = (a > L_OCC).any(axis=(1, 3))
+        free = (a.mean(axis=(1, 3)) < L_FREE) & ~occ
+        roof = (self.R.reshape(NN // 2, 2, NE // 2, 2) >= 2.0).any(axis=(1, 3))
+        return occ, free, roof
+
+
+def dilate(m):
+    out = m.copy()
+    out[1:, :] |= m[:-1, :]
+    out[:-1, :] |= m[1:, :]
+    out[:, 1:] |= m[:, :-1]
+    out[:, :-1] |= m[:, 1:]
+    out[1:, 1:] |= m[:-1, :-1]
+    out[1:, :-1] |= m[:-1, 1:]
+    out[:-1, 1:] |= m[1:, :-1]
+    out[:-1, :-1] |= m[1:, 1:]
+    return out
+
+
+def erode(m):
+    return ~dilate(~m)
+
+
+PN, PE = NN // 2, NE // 2      # planning grid, 1 m
+
+
+def pcell(n, e):
+    return int((n - N_MIN) / 1.0), int((e - E_MIN) / 1.0)
+
+
+def pcenter(i, j):
+    return N_MIN + i + 0.5, E_MIN + j + 0.5
+
+
+def cost_grid(occ, free, roof, level, unknown_cost, roof_cost):
+    """level 0: obstacles inflated by one cell (lethal); level 1: only obstacle cells lethal."""
+    d1 = dilate(occ)
+    lethal = d1 if level == 0 else occ
+    d2 = dilate(d1)
+    d3 = dilate(d2)
+    d4 = dilate(d3)
+    c = np.ones(occ.shape, dtype=np.float32)
+    c += unknown_cost * (~free)
+    # a deep roofed area is taken for a dead-end trap: thin strips (lintels, wall noise) are dropped,
+    # and the unknown next to a deep roof is presumed roofed too
+    deep = erode(erode(roof | d1))
+    deep = dilate(dilate(deep)) & roof
+    ext = deep
+    for _ in range(8):
+        ext = ext | (dilate(ext) & ~free)
+    c += roof_cost * deep + 0.5 * roof_cost * (ext & ~deep)
+    c += 0.4 * d4 + 0.8 * d3 + 2.5 * d2 + (6.0 * d1 if level else 0.0)
+    c[lethal] = np.inf
+    c[0, :] = c[-1, :] = np.inf
+    c[:, 0] = c[:, -1] = np.inf
+    return c, lethal
+
+
+_NBRS = None
+
+
+def astar(c, start, goal, soft_start=None):
+    """c: 2D cost array (inf lethal). start, goal: (i, j). Returns list of (i, j) or None."""
+    W = c.shape[1]
+    costs = c.ravel().tolist()
+    s = start[0] * W + start[1]
+    g = goal[0] * W + goal[1]
+    if costs[g] == INF:
+        costs[g] = 1.0
+    if soft_start:
+        for idx in soft_start:
+            if costs[idx] == INF:
+                costs[idx] = 8.0
+    gi, gj = goal
+    nbrs = ((-W, 1.0), (W, 1.0), (-1, 1.0), (1, 1.0),
+            (-W - 1, 1.4142), (-W + 1, 1.4142), (W - 1, 1.4142), (W + 1, 1.4142))
+    gs = {s: 0.0}
+    came = {}
+    closed = bytearray(len(costs))
+    heap = [(0.0, 0.0, s)]
+    pop, push = heapq.heappop, heapq.heappush
+    found = False
+    while heap:
+        f, gc, cur = pop(heap)
+        if closed[cur]:
+            continue
+        closed[cur] = 1
+        if cur == g:
+            found = True
+            break
+        for d, w in nbrs:
+            nb = cur + d
+            if closed[nb]:
+                continue
+            cn = costs[nb]
+            if cn == INF:
+                continue
+            ng = gc + w * cn
+            if ng < gs.get(nb, INF):
+                gs[nb] = ng
+                came[nb] = cur
+                di = abs(nb // W - gi)
+                dj = abs(nb % W - gj)
+                h = (di + dj) - 0.5858 * (di if di < dj else dj)
+                push(heap, (ng + h, ng, nb))
+    if not found:
+        return None
+    out = [g]
+    while out[-1] != s:
+        out.append(came[out[-1]])
+    out.reverse()
+    return [(k // W, k % W) for k in out]
+
+
+def los(lethal, a, b):
+    """Straight segment a->b (metres) stays out of lethal cells."""
+    d = math.hypot(b[0] - a[0], b[1] - a[1])
+    k = max(int(d / 0.4), 1)
+    for t in range(k + 1):
+        n = a[0] + (b[0] - a[0]) * t / k
+        e = a[1] + (b[1] - a[1]) * t / k
+        i, j = pcell(n, e)
+        if lethal[i, j]:
+            return False
+    return True
+
+
+def write_png(path, rgb):
+    h, w, _ = rgb.shape
+    raw = b''.join(b'\x00' + rgb[r].tobytes() for r in range(h))
+
+    def chunk(tag, data):
+        return struct.pack('>I', len(data)) + tag + data + struct.pack('>I', zlib.crc32(tag + data) & 0xffffffff)
+    with open(path, 'wb') as f:
+        f.write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+
+
+def render(path, mapper, pos, plan, goal, trail, window=None):
+    L = mapper.L
+    img = np.full(L.shape + (3,), 128, dtype=np.uint8)
+    img[L < L_FREE] = (255, 255, 255)
+    roofed = (mapper.R >= 2.0) & (L <= L_OCC)
+    img[roofed] = (img[roofed] * 0.6 + np.array([90, 60, 0]) * 0.4).astype(np.uint8)
+    img[L > L_OCC] = (0, 0, 0)
+
+    def dot(n, e, color, r=1):
+        i, j = cell(n, e)
+        img[max(i - r, 0):i + r + 1, max(j - r, 0):j + r + 1] = color
+    for n, e in trail:
+        dot(n, e, (0, 120, 255), 0)
+    for i, j in plan or []:
+        n, e = pcenter(i, j)
+        dot(n, e, (255, 0, 0), 0)
+    dot(goal[0], goal[1], (0, 200, 0), 2)
+    dot(pos[0], pos[1], (255, 0, 255), 2)
+    if window:
+        (na, nb), (ea, eb) = window
+        ia, _ = cell(na, 0)
+        ib, _ = cell(nb, 0)
+        _, ja = cell(0, ea)
+        _, jb = cell(0, eb)
+        img = img[max(ia, 0):ib, max(ja, 0):jb]
+    img = img[::-1]             # north up, east right
+    write_png(path, np.ascontiguousarray(img))
+
+
+def wrap(a):
+    return (a + 180.0) % 360.0 - 180.0
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--sim-seconds', type=float, default=10.0, help='stop after this much simulation time')
+    ap.add_argument('--vmax', type=float, default=5.0)
+    ap.add_argument('--height', type=float, default=3.0)
+    ap.add_argument('--dt', type=float, default=0.4)
+    ap.add_argument('--state', default='state')
+    ap.add_argument('--unknown-cost', type=float, default=0.5)
+    ap.add_argument('--accel', type=float, default=2.5)
+    ap.add_argument('--roof-cost', type=float, default=25.0)
+    ap.add_argument('--no-move', action='store_true')
+    args = ap.parse_args()
+    os.makedirs(args.state, exist_ok=True)
+    mapper = Mapper(os.path.join(args.state, 'map.npy'))
+    log = open(os.path.join(args.state, 'log.jsonl'), 'a')
+    trail_path = os.path.join(args.state, 'trail.json')
+    trail = json.load(open(trail_path)) if os.path.exists(trail_path) else []
+
+    st, world = api.status(NAME)
+    goal = tuple(st['goal'])
+    t_start = world['sim_time']
+    plan = None
+    plan_level = 0
+    plan_age = 99
+    plan_time = 0.0
+    cycle = 0
+    landing = False
+    blocked_count = 0
+    while True:
+        t0 = time.time()
+        st, world = api.status(NAME)
+        sim_t = world['sim_time']
+        if world.get('verdict') or world.get('phase') != 'flying':
+            print('END', json.dumps(world.get('verdict')), world.get('phase'), flush=True)
+            break
+        if sim_t - t_start >= args.sim_seconds:
+            break
+        if st['state'] == 'landed' and sim_t > 3.0 and landing:
+            print('landed', st['north'], st['east'], st['arrived'], flush=True)
+            api.step(0.4)
+            continue
+        pos = (st['north'], st['east'])
+        h = st['height']
+        vel = (st['velocity_north'], st['velocity_east'])
+        speed = math.hypot(*vel)
+        trail.append([round(pos[0], 2), round(pos[1], 2)])
+        lidar_all = {}
+        lidar = {}
+        for o in st.get('obstacles', []):
+            k = int(round(o['bearing_deg'] / 30.0)) % 12
+            lidar_all[k] = o
+            if o['rises_to'] > h - 1.0:
+                lidar[k] = o['distance']
+
+        # ---- sense and map
+        views = []
+        if not landing:
+            for yaw in (-90.0, 0.0, 90.0):
+                api.gimbal(NAME, pitch=0.0, yaw=yaw)
+                d, _ = api.depth(NAME)
+                views.append((d, yaw))
+            stats = mapper.integrate(st, views, lidar, h)
+            if st.get('clearance_up_m') is not None:
+                mapper.mark_roof(pos[0], pos[1])
+        else:
+            stats = {}
+        t1 = time.time()
+
+        # ---- plan
+        dgoal = math.hypot(goal[0] - pos[0], goal[1] - pos[1])
+        occ, free, roof = mapper.planning_layers()
+        s_cell = pcell(*pos)
+        g_cell = pcell(*goal)
+        need = plan is None or plan_age >= max(1, int(math.ceil(plan_time / 0.25)))
+        c, lethal = cost_grid(occ, free, roof, plan_level, args.unknown_cost, args.roof_cost)
+        if plan and not need:
+            for (i, j) in plan[:40]:
+                if lethal[i, j] and math.hypot(i - s_cell[0], j - s_cell[1]) > 2.5:
+                    need = True
+                    break
+        if need:
+            tp = time.time()
+            new = None
+            for level in (0, 1):
+                c, lethal = cost_grid(occ, free, roof, level, args.unknown_cost, args.roof_cost)
+                W = c.shape[1]
+                soft = [(s_cell[0] + a) * W + (s_cell[1] + b) for a in range(-2, 3) for b in range(-2, 3)]
+                new = astar(c, s_cell, g_cell, soft)
+                if new:
+                    plan_level = level
+                    break
+            plan_time = time.time() - tp
+            plan = new
+            plan_age = 0
+        plan_age += 1
+        t2 = time.time()
+
+        # ---- control
+        cmd = {'forward': 0.0, 'right': 0.0, 'up': 0.0, 'yaw_rate': 0.0}
+        info = {}
+        up = max(-1.5, min(1.5, 1.2 * (args.height - h)))
+        if landing:
+            pass
+        elif dgoal < 0.8 and speed < 0.7:
+            landing = True
+        elif plan is None:
+            info['noplan'] = True
+            cmd['up'] = up
+        else:
+            # nearest path index
+            pts = [pcenter(i, j) for i, j in plan]
+            pts[-1] = goal
+            k0 = min(range(min(len(pts), 30)), key=lambda k: (pts[k][0] - pos[0]) ** 2 + (pts[k][1] - pos[1]) ** 2)
+            # known-free run along the path
+            d_free = 0.0
+            for k in range(k0 + 1, len(pts)):
+                i, j = plan[k]
+                if not free[i, j] or lethal[i, j]:
+                    break
+                d_free += math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+                if d_free > 40:
+                    break
+            if len(pts) - 1 - k0 <= 1:
+                d_free = max(d_free, dgoal)
+            # lookahead with line of sight
+            look = 2.5 + 0.7 * speed
+            acc = 0.0
+            tgt = pts[min(k0 + 1, len(pts) - 1)]
+            far = tgt
+            for k in range(k0 + 1, len(pts)):
+                acc += math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+                if acc <= look and los(lethal, pos, pts[k]):
+                    tgt = pts[k]
+                if acc <= look + 7.0:
+                    far = pts[k]
+                else:
+                    break
+            dn, de = tgt[0] - pos[0], tgt[1] - pos[1]
+            dist = math.hypot(dn, de) or 1e-6
+            brg = math.degrees(math.atan2(de, dn))
+            brg_far = math.degrees(math.atan2(far[1] - tgt[1], far[0] - tgt[0])) if far != tgt else brg
+            turn = abs(wrap(brg_far - brg))
+            v = math.sqrt(2 * args.accel * max(d_free - 3.0, 0.0))
+            sec = int(round(brg / 30.0)) % 12
+            d_lid = min(lidar.get(sec, 99.0), 99.0)
+            v = max(v, 1.5 if d_lid > 5.0 else 0.8)
+            v = min(v, args.vmax, math.sqrt(2 * args.accel * max(d_lid - 2.0, 0.05)))
+            v *= 1.0 - 0.6 * min(1.0, turn / 90.0)
+            # do not fly fast across the track
+            mis = abs(wrap(math.degrees(math.atan2(vel[1], vel[0])) - brg)) if speed > 1.0 else 0.0
+            if mis > 40:
+                v = min(v, 2.5)
+            if dgoal < 12:
+                v = min(v, max(0.35, 0.6 * dgoal))
+            vn, ve = v * dn / dist, v * de / dist
+            # push away from anything the lidar holds close
+            for k, dd in lidar.items():
+                if dd < 2.0:
+                    push = 1.5 * (2.0 - dd)
+                    vn -= push * math.cos(math.radians(k * 30.0))
+                    ve -= push * math.sin(math.radians(k * 30.0))
+                    info['push'] = round(dd, 2)
+            if d_lid < 2.0 and speed < 0.5:
+                blocked_count += 1
+                if blocked_count > 4:
+                    bn = pos[0] + d_lid * math.cos(math.radians(brg))
+                    be = pos[1] + d_lid * math.sin(math.radians(brg))
+                    mapper.mark_blob(bn, be)
+                    info['blob'] = [round(bn, 1), round(be, 1)]
+                    blocked_count = 0
+                    plan = None
+            else:
+                blocked_count = 0
+            # heading follows the travel direction so the cameras cover it
+            hd = st['heading_deg']
+            yaw_rate = max(-50.0, min(50.0, 1.8 * wrap((brg_far if dgoal > 6 else brg) - hd))) if dgoal > 3 else 0.0
+            hm = math.radians(hd + yaw_rate * args.dt / 2)
+            cmd = {'forward': vn * math.cos(hm) + ve * math.sin(hm),
+                   'right': -vn * math.sin(hm) + ve * math.cos(hm),
+                   'up': up, 'yaw_rate': yaw_rate}
+            info.update(d_free=round(d_free, 1), v=round(v, 2), brg=round(brg, 1), turn=round(turn, 1),
+                        d_lid=round(d_lid, 1), k0=k0, plen=len(plan), lvl=plan_level)
+        rec = {'t': sim_t, 'pos': [round(pos[0], 2), round(pos[1], 2), round(h, 2)], 'vel': [round(vel[0], 2), round(vel[1], 2)],
+               'hd': st['heading_deg'], 'att': [st['roll_deg'], st['pitch_deg']], 'dgoal': round(dgoal, 1),
+               'cmd': {k: round(v_, 2) for k, v_ in cmd.items()}, 'info': info, 'stats': stats,
+               'lidar': {k: [o['distance'], o['rises_to']] for k, o in lidar_all.items()},
+               'clr': [st.get('clearance_up_m'), st.get('clearance_down_m')], 'bat': st.get('battery_percent'),
+               'wall': [round(t1 - t0, 3), round(t2 - t1, 3), round(plan_time, 3)]}
+        log.write(json.dumps(rec) + '\n')
+        log.flush()
+        if cycle % 5 == 0:
+            print(json.dumps(rec), flush=True)
+        if args.no_move:
+            break
+        if landing:
+            out = api.command(NAME, 'land', step_seconds=args.dt)
+        else:
+            out = api.command(NAME, 'stick', seconds=1.0, step_seconds=args.dt, **cmd)
+        for ev in out.get('events', []):
+            print('EVENT', json.dumps(ev), flush=True)
+        cycle += 1
+        if cycle % 25 == 0:
+            mapper.save()
+            json.dump(trail, open(trail_path, 'w'))
+    mapper.save()
+    json.dump(trail, open(trail_path, 'w'))
+    st, world = api.status(NAME)
+    render(os.path.join(args.state, 'map.png'), mapper, (st['north'], st['east']), plan, goal, trail)
+    print('STOP t=%.2f pos=(%.1f, %.1f, %.1f) dgoal=%.1f state=%s verdict=%s' % (
+        world['sim_time'], st['north'], st['east'], st['height'], st['distance_to_goal'], st['state'],
+        json.dumps(world.get('verdict'))), flush=True)
+
+
+if __name__ == '__main__':
+    main()

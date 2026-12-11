@@ -1,0 +1,37 @@
+import sys; sys.path.insert(0,'/hutian/repo/fly')
+import ctl, api, json, mapping, numpy as np
+gy = float(sys.argv[1]) if len(sys.argv) > 1 else 0.0
+pitch = float(sys.argv[2]) if len(sys.argv) > 2 else 5.0
+s,a = api.status(); n0,e0 = ctl.est(a)
+api.gimbal(pitch=pitch, yaw=gy)
+for i in range(int(sys.argv[4]) if len(sys.argv) > 4 else 12):
+    s,a = api.status(); n,e = ctl.est(a)
+    ctl.send(0.8*(n0-n), 0.8*(e0-e), 1.0*(4.0-a['height']) if len(sys.argv) < 4 else 1.0*(float(sys.argv[3])-a['height']), dt=0.2)
+s,a=api.status(); d,h=api.depth(); print(s['sim_time'],h['x-sim-time'],{k:a[k] for k in ('north','east','height','heading_deg','pitch_deg','roll_deg','camera_yaw_deg','camera_pitch_deg','clearance_up_m')})
+print(ctl.obs(a))
+api.jpg('/tmp/insp.jpg')
+pts=mapping.scan_points(a,d,sub=1)
+np.save('/tmp/insp.npy', pts)
+az=np.radians(gy); dn=pts[:,0]-a['north']; de=pts[:,1]-a['east']
+fwd=dn*np.cos(az)+de*np.sin(az); lat=-dn*np.sin(az)+de*np.cos(az); hh=pts[:,2]
+# front view of the nearest structure across the street: lateral vs height for points in a forward slab
+m=(np.abs(lat)<5.0)&(hh>0.8)&(fwd>2)&(fwd<46)
+if m.sum()>30:
+    r0=np.percentile(fwd[m],3); print('nearest structure fwd range', round(float(r0),1), 'pts', int(m.sum()))
+    sl=(fwd>r0-1.5)&(fwd<r0+3.0)
+    print('front view (rows=height 15..0, cols=lateral -8..8 step 0.5), slab fwd', round(float(r0-1.5),1), round(float(r0+3),1))
+    for hi in np.arange(15,-0.5,-0.5):
+        row=''
+        for li in np.arange(-8,8,0.5):
+            c=int(((lat>=li)&(lat<li+0.5)&(hh>=hi)&(hh<hi+0.5)&sl).sum())
+            row+='#' if c>6 else ('+' if c>1 else '.')
+        print(f'{hi:5.1f} {row}')
+    print('side view (rows=height, cols=fwd 0..46 step 1) for |lat|<2')
+    for hi in np.arange(15,-0.5,-1.0):
+        row=''
+        for fi in np.arange(0,46,1.0):
+            c=int(((fwd>=fi)&(fwd<fi+1)&(hh>=hi)&(hh<hi+1)&(np.abs(lat)<2)).sum())
+            row+='#' if c>6 else ('+' if c>1 else '.')
+        print(f'{hi:5.1f} {row}')
+else:
+    print('nothing in corridor', int(m.sum()))

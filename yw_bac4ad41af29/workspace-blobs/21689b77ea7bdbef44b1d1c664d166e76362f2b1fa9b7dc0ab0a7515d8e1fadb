@@ -1,0 +1,10 @@
+"""Compact one-line-per-aircraft view of `ht-role aircraft` JSON on stdin."""
+import sys, json
+d = json.load(sys.stdin)
+if "aircraft" not in d:
+    print(json.dumps(d)[:1500]); sys.exit()
+print("t", d.get("sim_time"), "step", d.get("step"), "phase", d.get("phase"), "verdict", d.get("verdict"))
+for a in d["aircraft"]:
+    print(f"{a['aircraft']} N{a['north']:.1f} E{a['east']:.1f} H{a['height']:.1f} agl{a['agl_m']} v(n{a['velocity_north']:.1f} e{a['velocity_east']:.1f} u{a['velocity_up']:.1f}) hdg{a['heading_deg']:.0f} bat{a['battery_percent']} {a['state']} cmd={a['command']} dgoal{a['distance_to_goal']} up{a['clearance_up_m']} dn{a['clearance_down_m']}")
+    print("   obs:", " ".join(f"{o['bearing_deg']:.0f}:{o['distance']:.0f}^{o['rises_to']:.0f}" for o in a["obstacles"]))
+    if a["contacts"]: print("   contacts:", json.dumps(a["contacts"]))

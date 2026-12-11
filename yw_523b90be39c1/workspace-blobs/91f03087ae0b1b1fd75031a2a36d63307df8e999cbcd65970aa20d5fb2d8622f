@@ -1,0 +1,50 @@
+import json, heapq, sys, numpy as np
+f = json.load(open('/tmp/flight.json'))
+H = float(sys.argv[1]) if len(sys.argv) > 1 else 4.0
+M = 2.0; R = 0.5
+x0, x1, y0, y1 = -140, 140, -50, 390  # east, north
+nx, ny = int((x1-x0)/R), int((y1-y0)/R)
+g = np.zeros((ny, nx), bool)
+for o in f['obstacles']:
+    if o['bottom'] - M < H + 1.0 and o['top'] + M > H - 1.0 and o['bottom'] < H + 2.5:
+        e0 = int((o['east'][0]-M-x0)/R); e1 = int((o['east'][1]+M-x0)/R)+1
+        n0 = int((o['north'][0]-M-y0)/R); n1 = int((o['north'][1]+M-y0)/R)+1
+        g[max(n0,0):n1, max(e0,0):e1] = True
+s = (int((0-y0)/R), int((0-x0)/R)); t = (int((336-y0)/R), int((0-x0)/R))
+print('start blocked', g[s], 'goal blocked', g[t], file=sys.stderr)
+g[s] = False
+INF = 1e9
+d = {s: 0}; p = {}; pq = [(0, s)]
+nb = [(a, b, (a*a+b*b)**.5) for a in (-1,0,1) for b in (-1,0,1) if a or b]
+while pq:
+    c, u = heapq.heappop(pq)
+    if u == t: break
+    if c > d[u]: continue
+    for a, b, w in nb:
+        v = (u[0]+a, u[1]+b)
+        if 0 <= v[0] < ny and 0 <= v[1] < nx and not g[v]:
+            if a and b and (g[u[0]+a, u[1]] or g[u[0], u[1]+b]): continue
+            nc = c + w
+            if nc < d.get(v, INF):
+                d[v] = nc; p[v] = u; heapq.heappush(pq, (nc, v))
+if t not in p: print('no path'); sys.exit(1)
+path = [t]
+while path[-1] != s: path.append(p[path[-1]])
+path.reverse()
+pts = [(y0 + a*R, x0 + b*R) for a, b in path]
+# simplify by line of sight
+def los(a, b):
+    n = int(max(abs(a[0]-b[0]), abs(a[1]-b[1]))) * 2 + 1
+    for i in range(n+1):
+        r = a[0] + (b[0]-a[0])*i/n; c = a[1] + (b[1]-a[1])*i/n
+        if g[int(round(r)), int(round(c))]: return False
+    return True
+idx = [(int((n-y0)/R), int((e-x0)/R)) for n, e in pts]
+out = [idx[0]]; i = 0
+while i < len(idx)-1:
+    j = len(idx)-1
+    while j > i+1 and not los(idx[i], idx[j]): j -= 1
+    out.append(idx[j]); i = j
+wp = [[y0 + a*R, x0 + b*R] for a, b in out]
+print(d[t]*R, wp, file=sys.stderr)
+json.dump(wp, open('/tmp/wp.json', 'w'))

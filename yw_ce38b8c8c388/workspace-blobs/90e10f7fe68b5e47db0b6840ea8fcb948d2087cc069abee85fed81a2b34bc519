@@ -1,0 +1,2 @@
+{"wall": 1796899625.9300368, "step": {"events": [], "phase": "flying", "sim_time": 2.8, "waiting_for": ["tower-south"]}, "tracks": {"phase": "flying", "sim_time": 2.8, "stations": {"tower-north": []}, "verdict": null}}
+{"wall": 1796899655.6004078, "step": {"events": [{"kind": "ended", "sim_time": 4.18, "text": "the flight ended: crashed", "wake": true}], "phase": "ended", "sim_time": 4.18}, "tracks": {"phase": "ended", "sim_time": 4.2, "stations": {"tower-north": []}, "verdict": {"aircraft": {}, "outcome": "crashed", "sim_time": 4.2}}}

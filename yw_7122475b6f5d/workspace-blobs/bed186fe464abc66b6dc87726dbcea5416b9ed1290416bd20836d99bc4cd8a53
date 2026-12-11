@@ -1,0 +1,18 @@
+import numpy as np, sys, math
+# usage: proj.py depth.npy north east height heading_deg cam_yaw_deg
+d=np.load(sys.argv[1]); n0,e0,h0,hd,cy=map(float,sys.argv[2:7])
+H,W=d.shape; fx=320.0
+u,v=np.meshgrid(np.arange(W),np.arange(H))
+z=d; x=(u-320)/fx*z; y=(v-180)/fx*z   # right, down
+b=math.radians(hd+cy)
+n=n0+z*math.cos(b)-x*math.sin(b); e=e0+z*math.sin(b)+x*math.cos(b); h=h0-y
+m=(z>0.5)&(h>1.0)&(h<8)
+N0,N1,E0,E1=-10,60,-18,18
+g=np.zeros((N1-N0,E1-E0),int)
+ni=np.floor(n[m]).astype(int)-N0; ei=np.floor(e[m]).astype(int)-E0
+ok=(ni>=0)&(ni<N1-N0)&(ei>=0)&(ei<E1-E0)
+np.add.at(g,(ni[ok],ei[ok]),1)
+print('     E:'+''.join(f'{abs(x)%10}' for x in range(E0,E1)), ' (E from',E0,')')
+for r in range(N1-N0-1,-1,-1):
+    if g[r].sum()==0: continue
+    print(f'N{r+N0:4d} '+''.join('#' if c>300 else ('+' if c>60 else ('.' if c>8 else ' ')) for c in g[r]))

@@ -1,0 +1,231 @@
+"""Closed-loop path follower for A1 on the lockstep clock.
+
+Each tick: read the aircraft, command a world-frame velocity, advance DT.
+The velocity command is path tangent * speed + cross-track correction + a
+bias that integrates the velocity error (wind drift, payload lag).
+State (progress, bias) is kept in a file so a run can stop and resume.
+
+Run with the interpreter that has the `ht-role` module:
+  /opt/hutian/venv/bin/python fly.py route.json LOG.jsonl STATE.json [--max-sim T]
+"""
+import argparse
+import contextlib
+import io
+import json
+import math
+import os
+import sys
+
+from hutian.repo_graph.worker_cli import main as ht_role
+
+ap = argparse.ArgumentParser()
+ap.add_argument("route")
+ap.add_argument("log")
+ap.add_argument("state")
+ap.add_argument("--max-sim", type=float, default=1e9, help="stop (hovering) at this sim time")
+ap.add_argument("--cruise", type=float, default=4.0)
+ap.add_argument("--gate-speed", type=float, default=2.5)
+ap.add_argument("--dt", type=float, default=0.2)
+args = ap.parse_args()
+
+NAME = "A1"
+DT = args.dt
+LOOK = 3.0        # lookahead along the path, metres
+KP_CT = 0.9       # cross-track gain, 1/s
+KI = 0.6          # velocity-error integral gain, 1/s
+BIAS_MAX = 5.0
+V_MAX = 6.5       # commanded speed ceiling (rule: 9.5 m/s)
+KP_H = 1.2
+ABORT_CLEAR = 1.6
+
+
+def call(*argv):
+    out, err = io.StringIO(), io.StringIO()
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        rc = ht_role(list(argv))
+    text = out.getvalue().strip() or err.getvalue().strip()
+    try:
+        return json.loads(text)
+    except ValueError:
+        return {"error": text, "rc": rc}
+
+
+def aircraft():
+    r = call("aircraft")
+    a = r["aircraft"][0]
+    a["_sim_time"] = r["sim_time"]
+    a["_phase"] = r["phase"]
+    a["_verdict"] = r.get("verdict")
+    return a
+
+
+plan = json.load(open(args.route))
+R = [tuple(p) for p in plan["route"]]
+H = plan["height"]
+GOAL = tuple(plan["goal"])
+flight = json.load(open(os.path.join(os.path.dirname(os.path.abspath(args.route)), "flight.json")))
+OBS = [o for o in flight["obstacles"] if o["bottom"] < H + 2.5]
+SEG = []
+acc = 0.0
+for a, b in zip(R[:-1], R[1:]):
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    SEG.append((a, b, L, acc))
+    acc += L
+TOTAL = acc
+# arc-length intervals flown slowly: around each gate plane, and the last metres
+SLOW = []
+for g in plan["gates"]:
+    c = g["position"]
+    best = min(range(len(SEG)), key=lambda i: abs(
+        math.hypot(c[0] - SEG[i][0][0], c[1] - SEG[i][0][1]) + math.hypot(c[0] - SEG[i][1][0], c[1] - SEG[i][1][1]) - SEG[i][2]))
+    s_c = SEG[best][3] + math.hypot(c[0] - SEG[best][0][0], c[1] - SEG[best][0][1])
+    SLOW.append((s_c - 9.0, s_c + 5.0))
+CORNERS = [s[3] for s in SEG[1:]]
+
+
+def clearance(n, e):
+    d = 1e9
+    for o in OBS:
+        dn = max(o["north"][0] - n, 0, n - o["north"][1])
+        de = max(o["east"][0] - e, 0, e - o["east"][1])
+        d = min(d, math.hypot(dn, de))
+    return d
+
+
+def point_at(s):
+    s = max(0.0, min(TOTAL, s))
+    for a, b, L, s0 in SEG:
+        if s <= s0 + L:
+            t = (s - s0) / L
+            return (a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])), ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+    a, b, L, s0 = SEG[-1]
+    return b, ((b[0] - a[0]) / L, (b[1] - a[1]) / L)
+
+
+def project(n, e, s_prev):
+    """Closest arc length to (n, e) in a window ahead of s_prev."""
+    best, bd = s_prev, 1e18
+    for a, b, L, s0 in SEG:
+        if s0 + L < s_prev - 1.0 or s0 > s_prev + 8.0:
+            continue
+        t = ((n - a[0]) * (b[0] - a[0]) + (e - a[1]) * (b[1] - a[1])) / (L * L)
+        t = max(0.0, min(1.0, t))
+        s = s0 + t * L
+        if s < s_prev - 1.0 or s > s_prev + 8.0:
+            continue
+        d = math.hypot(n - (a[0] + t * (b[0] - a[0])), e - (a[1] + t * (b[1] - a[1])))
+        if d < bd:
+            best, bd = s, d
+    return max(best, s_prev)
+
+
+def speed_at(s):
+    v = args.cruise
+    for lo, hi in SLOW:
+        if lo <= s <= hi:
+            v = min(v, args.gate_speed)
+    for c in CORNERS:
+        if -5.0 <= s - c <= 1.0:
+            v = min(v, 3.0)
+    v = min(v, max(0.6, 0.5 * (TOTAL - s)))
+    return v
+
+
+state = {"s": 0.0, "bias": [0.0, 0.0], "mode": "route"}
+if os.path.exists(args.state):
+    state = json.load(open(args.state))
+log = open(args.log, "a")
+
+a = aircraft()
+if a["state"] == "landed" and state["mode"] == "route" and state["s"] == 0.0 and not a.get("arrived"):
+    print("TAKEOFF", json.dumps(call("fly", NAME, "takeoff", "--step-seconds", "0.5")))
+    a = aircraft()
+while True:
+    t = a["_sim_time"]
+    n, e, h = a["north"], a["east"], a["height"]
+    vn, ve = a["velocity_north"], a["velocity_east"]
+    clr = clearance(n, e)
+    rec = {"t": t, "n": n, "e": e, "h": h, "vn": vn, "ve": ve, "vu": a["velocity_up"], "roll": a["roll_deg"],
+           "pitch": a["pitch_deg"], "state": a["state"], "clr": round(clr, 2), "s": round(state["s"], 2),
+           "bias": [round(x, 2) for x in state["bias"]], "mode": state["mode"], "contacts": a.get("contacts")}
+    if a["_phase"] != "flying" or a["state"] not in ("flying", "landed") or a.get("arrived"):
+        rec["end"] = {"phase": a["_phase"], "state": a["state"], "arrived": a.get("arrived"), "verdict": a["_verdict"]}
+        log.write(json.dumps(rec) + "\n")
+        print("END", json.dumps(rec))
+        break
+    if t >= args.max_sim or (clr < ABORT_CLEAR and state["mode"] == "route"):
+        r = call("fly", NAME, "hover")
+        rec["stop"] = "max-sim" if t >= args.max_sim else "clearance"
+        log.write(json.dumps(rec) + "\n")
+        print("STOP", json.dumps(rec), r)
+        break
+
+    if state["mode"] == "route":
+        s = project(n, e, state["s"])
+        state["s"] = s
+        p, tan = point_at(s)
+        tgt, _ = point_at(s + LOOK)
+        v = speed_at(s)
+        dn, de = tgt[0] - n, tgt[1] - e
+        d = math.hypot(dn, de) or 1e-6
+        # cross-track error (vector from aircraft to the path), removed from the pursuit so it is counted once
+        cn, ce = p[0] - n, p[1] - e
+        des = [v * dn / d + KP_CT * cn, v * de / d + KP_CT * ce]
+        up = max(-1.5, min(1.5, KP_H * (H - h)))
+        if TOTAL - s < 0.6 and math.hypot(GOAL[0] - n, GOAL[1] - e) < 1.0:
+            state["mode"] = "descend"
+    if state["mode"] == "descend":
+        dn, de = GOAL[0] - n, GOAL[1] - e
+        des = [1.0 * dn, 1.0 * de]
+        m = math.hypot(*des)
+        if m > 1.5:
+            des = [des[0] * 1.5 / m, des[1] * 1.5 / m]
+        up = -0.8 if a["agl_m"] > 1.5 else -0.4
+        if a["agl_m"] <= 0.6:
+            state["mode"] = "land"
+    if state["mode"] == "land":
+        # `land` is given once: a repeated command replaces the running one and restarts it
+        if not state.get("land_at"):
+            r = call("fly", NAME, "land", "--step-seconds", str(DT))
+            state["land_at"] = t or 1e-9
+        elif t - state["land_at"] > 20.0:
+            rec["stop"] = "land not complete after 20 s"
+            log.write(json.dumps(rec) + "\n")
+            print("STOP", json.dumps(rec), json.dumps(a.get("command")))
+            break
+        else:
+            r = call("step", "--seconds", str(DT))
+        rec["cmd"] = "land"
+        rec["events"] = r.get("events")
+        log.write(json.dumps(rec) + "\n")
+        log.flush()
+        if r.get("events") or not r.get("accepted", True) or "error" in r:
+            print("EVENT", t, json.dumps(r))
+        json.dump(state, open(args.state, "w"))
+        a = aircraft()
+        continue
+
+    # integrate velocity error into the bias while airborne and above 1.5 m
+    if h > 1.5:
+        b = state["bias"]
+        b[0] += KI * DT * (des[0] - vn)
+        b[1] += KI * DT * (des[1] - ve)
+        m = math.hypot(*b)
+        if m > BIAS_MAX:
+            b[0], b[1] = b[0] * BIAS_MAX / m, b[1] * BIAS_MAX / m
+    cmd = [des[0] + state["bias"][0], des[1] + state["bias"][1]]
+    m = math.hypot(*cmd)
+    if m > V_MAX:
+        cmd = [cmd[0] * V_MAX / m, cmd[1] * V_MAX / m]
+    r = call("fly", NAME, "velocity", "--north", f"{cmd[0]:.3f}", "--east", f"{cmd[1]:.3f}", "--up", f"{up:.3f}",
+             "--seconds", "1.0", "--step-seconds", str(DT))
+    rec["des"] = [round(x, 2) for x in des]
+    rec["cmd"] = [round(x, 2) for x in cmd] + [round(up, 2)]
+    rec["events"] = r.get("events")
+    log.write(json.dumps(rec) + "\n")
+    log.flush()
+    if r.get("events") or not r.get("accepted", True) or "error" in r:
+        print("EVENT", t, json.dumps(r))
+    json.dump(state, open(args.state, "w"))
+    a = aircraft()
+log.close()

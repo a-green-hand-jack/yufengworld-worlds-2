@@ -1,0 +1,196 @@
+"""Leg follower for A1: world-frame velocity commands on straight legs, in-place turns at the corners,
+with the sandbox map (mapping.py) updated from lidar and depth while flying. Lockstep clock."""
+import argparse, json, math, os, sys
+import numpy as np
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sim, plan, mapping  # noqa: E402
+
+A = 'A1'
+HEIGHT = 4.5
+# street centre lines on the published truth: (north, east)
+WPS = [(0.0, -26.0), (0.0, -4.0), (108.0, -4.0), (124.0, -20.0), (124.0, -82.0), (248.0, -82.0), (248.0, -26.0), (300.0, -26.0), (300.0, 26.0)]
+DT = 0.25
+A_ACC, A_DEC = 1.5, 1.2
+
+
+def clearance(obs, n, e, h):
+    best = 1e9
+    for o in obs:
+        dn = max(o['north'][0] - n, 0, n - o['north'][1]); de = max(o['east'][0] - e, 0, e - o['east'][1])
+        dh = max(o['bottom'] - h, 0, h - o['top'])
+        best = min(best, math.sqrt(dn * dn + de * de + dh * dh))
+    return best
+
+
+def check_route(obs):
+    worst = []
+    for k in range(len(WPS) - 1):
+        a, b = np.array(WPS[k]), np.array(WPS[k + 1]); L = np.linalg.norm(b - a)
+        c = min(clearance(obs, *(a + (b - a) * t / L), HEIGHT) for t in np.arange(0, L + 0.25, 0.25))
+        worst.append(round(c, 2))
+    return worst
+
+
+class Abort(Exception):
+    pass
+
+
+class Pilot:
+    def __init__(self, log_path, flight):
+        self.f = flight; self.obs = flight['obstacles']
+        self.K = flight['your_aircraft'][A]['sensors']['camera']['intrinsic_cv']
+        self.map = mapping.Map(self.obs)
+        self.log = open(log_path, 'a')
+        self.last_cam = -1e9
+        self.vmax_seen = 0.0; self.min_lidar = 1e9; self.min_truth_clear = 1e9
+        self.depth_dir = '/hutian/work/depth'; os.makedirs(self.depth_dir, exist_ok=True)
+
+    def rec(self, **kw):
+        self.log.write(json.dumps(kw) + '\n'); self.log.flush()
+
+    def sense(self, s, leg=None, cam=True):
+        if s['verdict'] is not None or s['phase'] != 'flying':
+            raise Abort('flight phase %s verdict %s' % (s['phase'], s['verdict']))
+        self.map.update_lidar(s)
+        dmin = min([o['distance'] for o in s['obstacles']], default=99.0)
+        sp = math.hypot(s['velocity_north'], s['velocity_east'])
+        self.vmax_seen = max(self.vmax_seen, sp)
+        if s['height'] > 2.0:
+            self.min_lidar = min(self.min_lidar, dmin)
+            self.min_truth_clear = min(self.min_truth_clear, clearance(self.obs, s['north'], s['east'], s['height']))
+        unexpected = []
+        if cam and s['height'] > 2.0 and s['sim_time'] - self.last_cam >= 0.75:
+            p = os.path.join(self.depth_dir, 'd.npy')
+            sim.call('camera', A, '--pitch', 0, '--yaw', 0, '--depth', p, raw=True)
+            unexpected = self.map.update_depth(s, np.load(p), self.K, s.get('camera_pitch_deg', 0.0) if abs(s.get('camera_pitch_deg', 0.0)) < 0.5 else 0.0)
+            self.last_cam = s['sim_time']
+            nf, cl = self.map.frontiers()
+            occ, free = self.map.occupied_cells()
+            self.rec(t=s['sim_time'], kind='map', frontier_cells=nf, clusters=len(cl), dead_end_clusters=sum(c['dead_end'] for c in cl),
+                     occupied=occ, free=free, voxels=len(self.map.vox), unexpected=unexpected[:5], **self.map.stats)
+        if s['height'] > 2.0 and dmin < 2.5:
+            raise Abort('lidar return at %.1f m' % dmin)
+        return unexpected
+
+    def hover(self, secs=1.0):
+        return sim.call('fly', A, 'hover', '--step-seconds', secs)
+
+    def wait_height(self):
+        for _ in range(40):
+            s = sim.state(A)
+            self.sense(s, cam=False)
+            if abs(s['height'] - HEIGHT) < 0.3 and abs(s['velocity_up']) < 0.2:
+                return s
+            if s['command'] is None or s['command'].get('action') != 'takeoff' or s['command'].get('status') != 'running':
+                sim.call('fly', A, 'goto', '--north', s['north'], '--east', s['east'], '--height', HEIGHT, '--speed', 1.0, '--step-seconds', 0.5)
+            else:
+                sim.call('step', '--seconds', 0.5)
+        raise Abort('height not reached')
+
+    def turn(self, hdg):
+        s = sim.state(A)
+        err = (hdg - s['heading_deg'] + 180) % 360 - 180
+        if abs(err) < 3:
+            return
+        r = sim.call('fly', A, 'turn', '--heading', hdg % 360, '--yaw-rate', 45, '--step-seconds', DT)
+        for _ in range(80):
+            s = sim.state(A)
+            self.sense(s, cam=False)
+            err = (hdg - s['heading_deg'] + 180) % 360 - 180
+            self.rec(t=s['sim_time'], kind='turn', n=s['north'], e=s['east'], h=s['height'], hdg=s['heading_deg'], cmd=s['command'])
+            if abs(err) < 2.5 and abs(s['angular_velocity_body'][2]) < 8:
+                return
+            sim.call('step', '--seconds', DT)
+        raise Abort('turn to %.0f not reached' % hdg)
+
+    def leg(self, k, vmax):
+        a, b = np.array(WPS[k]), np.array(WPS[k + 1])
+        L = float(np.linalg.norm(b - a)); u = (b - a) / L; perp = np.array([-u[1], u[0]])
+        self.turn(math.degrees(math.atan2(u[1], u[0])))
+        vprev = 0.0
+        for it in range(4000):
+            s = sim.state(A)
+            p = np.array([s['north'], s['east']]); vel = np.array([s['velocity_north'], s['velocity_east']])
+            along = float((p - a) @ u); cross = float((p - a) @ perp); rem = L - along
+            unexpected = self.sense(s, leg=k)
+            near_path = [q for q in unexpected if 0 < (np.array(q) - p) @ u < 30 and abs((np.array(q) - a) @ perp) < 2.5]
+            if near_path:
+                raise Abort('depth sees unexplained obstacle on the leg: %s' % near_path[:3])
+            if abs(cross) > 3.0:
+                raise Abort('cross-track %.1f m' % cross)
+            sp = float(vel @ u)
+            if abs(rem) < 0.5 and np.linalg.norm(vel) < 0.5:
+                self.rec(t=s['sim_time'], kind='leg_done', leg=k, n=s['north'], e=s['east'], h=s['height'])
+                return s
+            v = math.copysign(min(vmax, math.sqrt(2 * A_DEC * max(abs(rem) - 0.5, 0.0)) if abs(rem) > 2.5 else 0.8 * abs(rem)), rem)
+            v = min(v, vprev + A_ACC * DT)
+            if abs(cross) > 1.5:
+                v = min(v, 2.0)
+            vprev = v
+            vc = float(np.clip(-0.9 * cross, -1.5, 1.5))
+            cmd = u * v + perp * vc
+            up = float(np.clip(1.0 * (HEIGHT - s['height']), -1.0, 1.0))
+            r = sim.call('fly', A, 'velocity', '--north', round(float(cmd[0]), 3), '--east', round(float(cmd[1]), 3), '--up', round(up, 3),
+                         '--seconds', 1.0, '--step-seconds', DT)
+            self.rec(t=s['sim_time'], kind='leg', leg=k, n=s['north'], e=s['east'], h=s['height'], hdg=s['heading_deg'], rem=round(rem, 2), cross=round(cross, 2),
+                     v=round(sp, 2), vcmd=round(v, 2), up_clear=s['clearance_up_m'], lidar_min=min([o['distance'] for o in s['obstacles']], default=None),
+                     batt=s['battery_percent'], events=r.get('events'))
+            if r.get('events'):
+                print('events', s['sim_time'], r['events'], flush=True)
+        raise Abort('leg %d did not finish' % k)
+
+    def land(self):
+        g = self.f['your_aircraft'][A]['goal']
+        s = sim.state(A)
+        d = math.hypot(s['north'] - g[0], s['east'] - g[1])
+        if d > 1.5:
+            raise Abort('not over the goal: %.1f m' % d)
+        sim.call('fly', A, 'land', '--step-seconds', 0.5)
+        for _ in range(120):
+            s = sim.state(A)
+            self.rec(t=s['sim_time'], kind='land', n=s['north'], e=s['east'], h=s['height'], state=s['state'], arrived=s['arrived'], cmd=s['command'])
+            if s['arrived'] or s['state'] == 'landed' or s['verdict'] is not None or s['phase'] != 'flying':
+                return s
+            r = sim.call('step', '--seconds', 0.5)
+            if r.get('events'):
+                print('events', r, flush=True)
+        return s
+
+
+if __name__ == '__main__':
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--flight', default='/hutian/work/flight.json')
+    ap.add_argument('--log', default='/hutian/work/flight_log.jsonl')
+    ap.add_argument('--legs', type=int, nargs=2, default=None)
+    ap.add_argument('--vmax', type=float, default=5.5)
+    ap.add_argument('--land', action='store_true')
+    ap.add_argument('--check', action='store_true')
+    a = ap.parse_args()
+    flight = json.load(open(a.flight))
+    print('route clearance per leg (3D, truth):', check_route(flight['obstacles']), flush=True)
+    if a.check:
+        sys.exit(0)
+    P = Pilot(a.log, flight)
+    try:
+        P.wait_height()
+        if a.legs:
+            for k in range(a.legs[0], a.legs[1]):
+                s = P.leg(k, a.vmax if np.linalg.norm(np.subtract(WPS[k + 1], WPS[k])) > 40 else min(a.vmax, 4.0))
+                print('leg', k, 'done t=%.1f at' % s['sim_time'], s['north'], s['east'], s['height'], 'batt', s['battery_percent'], flush=True)
+        if a.land:
+            s = P.land()
+            print('landing:', json.dumps({k: s[k] for k in ('sim_time', 'north', 'east', 'height', 'state', 'arrived', 'distance_to_goal', 'phase', 'verdict')}), flush=True)
+    except Abort as e:
+        print('ABORT:', e, flush=True)
+        try:
+            print(P.hover(1.0))
+        except Exception as e2:
+            print('hover failed', e2)
+    finally:
+        nf, cl = P.map.frontiers()
+        P.map.save('/hutian/work/map_latest.npz')
+        s = sim.state(A)
+        print('state:', json.dumps({k: s[k] for k in ('sim_time', 'north', 'east', 'height', 'heading_deg', 'state', 'battery_percent', 'distance_to_goal', 'phase', 'verdict')}))
+        print('max speed %.2f, min lidar %.1f, min truth clearance %.2f' % (P.vmax_seen, P.min_lidar, P.min_truth_clear))
+        print('map:', P.map.stats, 'frontier cells', nf, 'clusters', len(cl), 'dead-end clusters', [c for c in cl if c['dead_end']][:6])

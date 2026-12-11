@@ -1,0 +1,186 @@
+import json, os, urllib.request, time
+URL = os.environ.get('AIRSPACE_URL') or 'http://172.17.0.1:35685/r/airspace'
+if not os.environ.get('AIRSPACE_URL'): URL = None
+TOK = os.environ.get('HT_RESOURCE_TOKEN', '')
+_op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def ask(path, body=None, raw=False):
+    t0 = time.time(); i = 0
+    while time.time() - t0 < 3600:
+        try:
+            return _ask1(path, body, raw)
+        except (ConnectionError, TimeoutError, urllib.error.URLError, OSError) as e:
+            if isinstance(e, urllib.error.HTTPError): raise
+            time.sleep(min(10, 0.5 + i * 0.5)); i += 1
+            if i % 3 == 0: _refresh()
+    return _ask1(path, body, raw)
+def _refresh():
+    global URL
+    try:
+        import subprocess
+        u = subprocess.run(['ht-resource', 'url', 'airspace'], capture_output=True, text=True, timeout=20).stdout.strip()
+        if u.startswith('http'): URL = u
+    except Exception:
+        pass
+def _dopen():
+    for i in range(400):
+        try:
+            return _op.open(urllib.request.Request(URL + '/member/camera/A1.depth', headers={'Authorization': 'Bearer ' + TOK}), timeout=30)
+        except urllib.error.HTTPError: raise
+        except (ConnectionError, TimeoutError, urllib.error.URLError, OSError):
+            time.sleep(min(10, 0.5 + i * 0.5))
+            if i % 3 == 2: _refresh()
+    raise RuntimeError('depth unreachable')
+def _ask1(path, body=None, raw=False):
+    r = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + TOK, 'Content-Type': 'application/json'})
+    try:
+        a = _op.open(r, timeout=30)
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(e.read().decode())
+    with a:
+        d = a.read()
+        return d if raw else json.loads(d)
+def status(): return ask('/member/status')
+def ac(): return status()['aircraft'][0]
+def cmd(action, **kw):
+    b = {'aircraft': 'A1', 'action': action}; b.update(kw); return ask('/member/command', b)
+import numpy as np, subprocess, math
+def depth(pitch=0.0, yaw=0.0):
+    """Capture depth at gimbal yaw (relative to heading); return world points (N,E,H) of non-ground, non-ceiling hits."""
+    ask('/member/gimbal', {'aircraft': 'A1', 'pitch_deg': pitch, 'yaw_deg': yaw})
+    a = ac()
+    raw = _dopen()
+    w = int(raw.headers['X-Depth-Width']); h = int(raw.headers['X-Depth-Height'])
+    d = np.frombuffer(raw.read(), dtype='<f4').reshape(h, w)
+    a2 = ac()
+    v, u = np.mgrid[0:h, 0:w]
+    Z = d; X = (u - 80) / 80 * Z; Y = (v - 45) / 80 * Z
+    p = math.radians(pitch)
+    fwd = Z * math.cos(p) - Y * math.sin(p)
+    up = Z * math.sin(p) + (-Y) * math.cos(p)
+    hd = math.radians(a2['heading_deg'] + yaw)
+    N = a2['north'] + fwd * math.cos(hd) - X * math.sin(hd)
+    E = a2['east'] + fwd * math.sin(hd) + X * math.cos(hd)
+    H = a2['height'] - 0.05 + up
+    ok = Z > 0
+    return np.stack([N[ok], E[ok], H[ok]], 1), d, a2
+MAP = []
+def scan(yaws=(-90, -45, 0, 45, 90), pitch=0.0, lo=0.8, hi=7.0):
+    for y in yaws:
+        pts, d, a = depth(pitch, y)
+        m = (pts[:, 2] > lo) & (pts[:, 2] < hi)
+        MAP.append(pts[m, :2])
+    return a
+def obst():
+    return np.concatenate(MAP) if MAP else np.zeros((0, 2))
+def seg_clear(p0, p1, r=1.5, pts=None):
+    pts = obst() if pts is None else pts
+    if len(pts) == 0: return 99.0
+    p0 = np.array(p0, float); p1 = np.array(p1, float); v = p1 - p0; L = np.dot(v, v) + 1e-9
+    t = np.clip(((pts - p0) @ v) / L, 0, 1)
+    dist = np.linalg.norm(pts - (p0 + t[:, None] * v), axis=1)
+    return float(dist.min())
+def save(path='/hutian/work/map.npy'): np.save(path, obst())
+def depth2(pitch=0.0, yaw=0.0):
+    """Depth capture with ground-plane tilt correction: returns world (N,E,H) points."""
+    ask('/member/gimbal', {'aircraft': 'A1', 'pitch_deg': pitch, 'yaw_deg': yaw})
+    raw = _dopen()
+    w = int(raw.headers['X-Depth-Width']); h = int(raw.headers['X-Depth-Height'])
+    d = np.frombuffer(raw.read(), dtype='<f4').reshape(h, w)
+    a = ac()
+    v, u = np.mgrid[0:h, 0:w]
+    Z = d; X = (u - 80) / 80 * Z; Y = (v - 45) / 80 * Z
+    p = math.radians(pitch)
+    fwd = Z * math.cos(p) - Y * math.sin(p)
+    up = Z * math.sin(p) + (-Y) * math.cos(p)
+    ok = Z > 0
+    # ground candidates: bottom-most rows with valid depth
+    g = ok & (v > h * 0.7) & (Z < 25)
+    A = np.stack([np.ones(g.sum()), fwd[g], X[g]], 1); b = up[g]
+    coef = np.linalg.lstsq(A, b, rcond=None)[0]
+    for _ in range(3):
+        res = b - A @ coef; keep = np.abs(res) < 0.3
+        if keep.sum() < 20: break
+        coef = np.linalg.lstsq(A[keep], b[keep], rcond=None)[0]
+    Hc = up - (coef[0] + coef[1] * fwd + coef[2] * X)  # height above fitted ground
+    hd = math.radians(a['heading_deg'] + yaw)
+    N = a['north'] + fwd * math.cos(hd) - X * math.sin(hd)
+    E = a['east'] + fwd * math.sin(hd) + X * math.cos(hd)
+    return np.stack([N[ok], E[ok], Hc[ok]], 1), coef, a
+def scan2(yaws=(-90, -45, 0, 45, 90), lo=0.7, hi=6.0, store=True):
+    out = []
+    for y in yaws:
+        pts, coef, a = depth2(0.0, y)
+        m = (pts[:, 2] > lo) & (pts[:, 2] < hi)
+        out.append(pts[m, :2])
+        if store: MAP.append(pts[m, :2])
+    return a, np.concatenate(out)
+def ascii(P, a, n0, n1, e0, e1, c=2.0, marks=()):
+    nr = int((n1 - n0) / c); ne = int((e1 - e0) / c)
+    g = np.full((nr, ne), '.')
+    for n, e in P:
+        i = int((n - n0) // c); j = int((e - e0) // c)
+        if 0 <= i < nr and 0 <= j < ne: g[i, j] = '#'
+    for ch, (n, e) in list(marks) + [('A', (a['north'], a['east']))]:
+        i = int((n - n0) // c); j = int((e - e0) // c)
+        if 0 <= i < nr and 0 <= j < ne: g[i, j] = ch
+    return '\n'.join(''.join(r) for r in g[::-1])
+def depth_full(pitch=0.0, yaw=0.0):
+    ask('/member/gimbal', {'aircraft': 'A1', 'pitch_deg': pitch, 'yaw_deg': yaw})
+    raw = _dopen()
+    w = int(raw.headers['X-Depth-Width']); h = int(raw.headers['X-Depth-Height'])
+    d = np.frombuffer(raw.read(), dtype='<f4').reshape(h, w)
+    a = ac()
+    v, u = np.mgrid[0:h, 0:w]
+    Z = d; X = (u - 80) / 80 * Z; Y = (v - 45) / 80 * Z
+    p = math.radians(pitch)
+    fwd = Z * math.cos(p) - Y * math.sin(p); up = Z * math.sin(p) + (-Y) * math.cos(p)
+    ok = Z > 0
+    g = ok & (v > h * 0.7) & (Z < 25)
+    A = np.stack([np.ones(g.sum()), fwd[g], X[g]], 1); b = up[g]
+    coef = np.linalg.lstsq(A, b, rcond=None)[0]
+    for _ in range(3):
+        res = b - A @ coef; keep = np.abs(res) < 0.3
+        if keep.sum() < 20: break
+        coef = np.linalg.lstsq(A[keep], b[keep], rcond=None)[0]
+    Hc = up - (coef[0] + coef[1] * fwd + coef[2] * X)
+    hd = math.radians(a['heading_deg'] + yaw)
+    N = a['north'] + fwd * math.cos(hd) - X * math.sin(hd)
+    E = a['east'] + fwd * math.sin(hd) + X * math.cos(hd)
+    return N, E, Hc, d, a
+MAP3 = []
+def scan3(yaws=(-60, -20, 20, 60), path='/hutian/work/map3.npy'):
+    for y in yaws:
+        pts, coef, a = depth2(0.0, y)
+        m = (pts[:, 2] > 0.5) & (pts[:, 2] < 9) & (np.hypot(pts[:,0]-a['north'], pts[:,1]-a['east']) < 36)
+        MAP3.append(pts[m])
+    try: old = np.load(path)
+    except Exception: old = np.zeros((0, 3))
+    P = np.concatenate([old] + MAP3); np.save(path, P); MAP3.clear()
+    return a, P
+def band(P, h, dh=1.2):
+    return P[np.abs(P[:, 2] - h) < dh, :2]
+def snap(yaw, name, pitch=0.0):
+    ask('/member/gimbal', {'aircraft': 'A1', 'pitch_deg': pitch, 'yaw_deg': yaw})
+    img = ask('/member/camera/A1.jpg', raw=True)
+    a = ac()
+    open(f'/hutian/work/{name}.jpg', 'wb').write(img)
+    return round((a['heading_deg'] + yaw) % 360, 1), a['north'], a['east'], a['heading_deg']
+def look(heading, h=4.5, name='v'):
+    """Turn to heading, scan depth (3 yaws), and snap images; returns band map around h."""
+    cmd('turn', heading_deg=heading)
+    for _ in range(20):
+        time.sleep(0.3)
+        if abs(((ac()['heading_deg'] - heading + 180) % 360) - 180) < 4: break
+    a, P = scan3(yaws=(-40, 0, 40))
+    shots = [snap(y, f'{name}{i}') for i, y in enumerate((-45, 0, 45))]
+    return a, P, shots
+def go(n, e, h=4.5, speed=3.0, tol=1.0):
+    cmd('goto', north=n, east=e, height=h, speed=speed)
+    while True:
+        time.sleep(0.3); a = ac()
+        if a['contacts'] or a['state'] != 'flying': return a
+        if math.hypot(a['north'] - n, a['east'] - e) < tol: return a
+
+if URL is None:
+    URL = 'http://172.17.0.1:35685/r/airspace'; _refresh()

@@ -1,0 +1,86 @@
+"""Lockstep A1 flight controller and body-compensated stereo plane inspector."""
+import argparse
+import json
+from pathlib import Path
+import subprocess
+
+import numpy as np
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)]))
+
+
+def observe():
+    report = role('aircraft')
+    aircraft = report['aircraft'][0]
+    pos = np.array([aircraft['north'], aircraft['east'], aircraft['height']])
+    down = aircraft['clearance_down_m']
+    if down is not None and abs(down - aircraft['agl_m']) < .7:
+        pos[2] = np.median([down, aircraft['height'], aircraft['agl_m']])
+    vel = np.array([aircraft['velocity_' + axis] for axis in ('north', 'east', 'up')])
+    print(report['sim_time'], 'NEH', pos, 'velocity', vel, 'yaw/pitch/roll', [aircraft[key+'_deg'] for key in ('heading','pitch','roll')], 'up/down', aircraft['clearance_up_m'], down, flush=True)
+    return report, aircraft, pos, vel
+
+
+def inspect(plane, yaw):
+    _, aircraft, pos, _ = observe()
+    turn = (yaw - aircraft['heading_deg'] + 180) % 360 - 180
+    role('camera', 'A1', '--pitch', 0, '--yaw', np.clip(turn,-90,90), '--output','/tmp/scene.jpg','--depth','/tmp/scene.npy')
+    depth = np.load('/tmp/scene.npy')[::2,::2]
+    row, col = np.indices(depth.shape) * 2
+    def rotation(azimuth, pitch, roll):
+        heading, elevation, bank = np.radians([azimuth, pitch, roll]); cs, sn = np.cos, np.sin
+        return np.array([[cs(heading),-sn(heading),0],[sn(heading),cs(heading),0],[0,0,1]]) @ np.array([[cs(elevation),0,-sn(elevation)],[0,1,0],[sn(elevation),0,cs(elevation)]]) @ np.array([[1,0,0],[0,cs(bank),sn(bank)],[0,-sn(bank),cs(bank)]])
+    mount = rotation(aircraft['heading_deg'], aircraft['pitch_deg'], aircraft['roll_deg'])
+    optical = mount @ rotation(np.clip(turn,-90,90),0,0)
+    rays = np.stack([depth,depth*(col-320)/320,depth*(180-row)/320],axis=-1)
+    points = (rays @ optical.T + pos + mount @ [.25,0,-.05])[depth>0]
+    for obstacle in aircraft['obstacles']:
+        print(' %d:%.1f'%(obstacle['bearing_deg'],obstacle['distance']),end='')
+    print('\nPlan: rows N, columns E (0.5 m cells, -11 to +11)')
+    useful = points[(points[:,2]>0.8)&(points[:,2]<9)]
+    grid = np.histogram2d(useful[:,0],useful[:,1],bins=(np.arange(-1,62,.5),np.arange(-11,11.5,.5)))[0]
+    for index, counts in enumerate(grid):
+        if counts.sum()>25:
+            print('%5.1f'%(-.75+index*.5), ''.join(' .:+#'[int(np.searchsorted([2,7,17,45],value))] for value in counts))
+    if plane is not None:
+        wall = points[abs(points[:,0]-plane)<.7]
+        grid = np.histogram2d(wall[:,2],wall[:,1],bins=(np.arange(0,10.25,.25),np.arange(-11,11.5,.5)))[0]
+        print('Wall slice (H vs E):')
+        for index in reversed(range(len(grid))):
+            print('%5.2f'%(index*.25+.125), ''.join(' .:+#'[int(np.searchsorted([1,4,10,20],value))] for value in grid[index]))
+
+
+def drive(target, speed, steps, dt):
+    drift = np.zeros(3)
+    last = None
+    for _ in range(steps):
+        report, aircraft, pos, vel = observe()
+        if report['phase'] != 'flying': break
+        if last is not None:
+            drift = np.clip(.8*drift + .2*(vel-last), [-.65,-.65,-.35], [.65,.65,.35])
+        error = target - pos
+        if np.linalg.norm(error[:2]) < .55 and abs(error[2]) < .45: break
+        command = .95*error - .23*vel - drift
+        command[2] = np.clip(1.4*error[2] - .30*vel[2] - drift[2],-1.55,1.55)
+        command[:2] *= min(1, speed / max(.001,np.linalg.norm(command[:2])))
+        if aircraft['clearance_up_m'] is not None and aircraft['clearance_up_m']<1.2: command[2] = min(0,command[2])
+        event = role('fly','A1','velocity','--north',command[0],'--east',command[1],'--up',command[2],'--seconds',dt+.2,'--step-seconds',dt)
+        with Path('track.jsonl').open('a') as stream:
+            print(json.dumps(dict(t=report['sim_time'],NEH=pos.tolist(),velocity=vel.tolist(),up=aircraft['clearance_up_m'],down=aircraft['clearance_down_m'],target=target.tolist(),command=command.tolist(),event=event)),file=stream)
+        last = command
+        if event.get('phase') != 'flying': print(event); break
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--target',nargs=3,type=float)
+    parser.add_argument('--speed',type=float,default=3.9)
+    parser.add_argument('--steps',type=int,default=7)
+    parser.add_argument('--dt',type=float,default=.65)
+    parser.add_argument('--plane',type=float)
+    parser.add_argument('--yaw',type=float,default=0)
+    args = parser.parse_args()
+    if args.target: drive(np.array(args.target),args.speed,args.steps,args.dt)
+    else: inspect(args.plane,args.yaw)

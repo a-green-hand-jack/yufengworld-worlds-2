@@ -1,0 +1,28 @@
+import json, subprocess, math
+import numpy as np
+M=1.6
+LOG=open('/hutian/repo/flight/log.jsonl','a')
+def sh(*a):
+    return subprocess.run(['ht-role',*map(str,a)],capture_output=True,text=True).stdout
+def state():
+    d=json.loads(sh('aircraft')); a=d['aircraft'][0]; a['t']=d['sim_time']; a['verdict']=d['verdict']; a['phase']=d['phase']
+    a['u']=cable(a)
+    LOG.write(json.dumps({k:v for k,v in a.items() if k not in('obstacles',)})+'\n'); LOG.flush()
+    return a
+def cable(a):
+    """unit vector drone->payload in world (north, east, down), from accelerometer + cable tension"""
+    T=a.get('cable_tension_n') or 0
+    if T<0.5: return [0,0,1]
+    sf=a['specific_force_body']
+    bx,by=M*sf[0]/T, M*sf[1]/T
+    bz=math.sqrt(max(0,1-bx*bx-by*by))
+    r,p,y=[math.radians(a[k]) for k in('roll_deg','pitch_deg','heading_deg')]
+    Rx=np.array([[1,0,0],[0,math.cos(r),-math.sin(r)],[0,math.sin(r),math.cos(r)]])
+    Ry=np.array([[math.cos(p),0,math.sin(p)],[0,1,0],[-math.sin(p),0,math.cos(p)]])
+    Rz=np.array([[math.cos(y),-math.sin(y),0],[math.sin(y),math.cos(y),0],[0,0,1]])
+    return [round(float(x),4) for x in (Rz@Ry@Rx@np.array([bx,by,bz]))]
+def vel(n,e,u,dt):
+    return sh('fly','S1','velocity','--north',round(n,3),'--east',round(e,3),'--up',round(u,3),'--seconds',2.0,'--step-seconds',dt)
+def show(a):
+    u=a['u']; est=math.degrees(math.acos(max(-1,min(1,u[2]))))
+    print(f"t={a['t']:.2f} N={a['north']:.2f} E={a['east']:.2f} H={a['height']:.2f} v=({a['velocity_north']:.2f},{a['velocity_east']:.2f},{a['velocity_up']:.2f}) rp=({a['roll_deg']:.1f},{a['pitch_deg']:.1f}) swing={a.get('payload_swing_deg')} est={est:.1f} uN={u[0]:.3f} uE={u[1]:.3f} T={a.get('cable_tension_n')} sf={a['specific_force_body']} {a['state']} {a['verdict'] or ''}",flush=True)

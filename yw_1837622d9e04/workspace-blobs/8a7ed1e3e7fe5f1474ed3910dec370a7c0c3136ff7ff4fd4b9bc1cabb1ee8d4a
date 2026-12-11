@@ -1,0 +1,11 @@
+#!/usr/bin/env python3
+"""Compact status of A1: position, velocity, attitude, sensed obstacles."""
+import json, subprocess, sys
+a = json.loads(subprocess.run(["ht-role", "aircraft", "A1"], capture_output=True, text=True).stdout)
+s = a["aircraft"][0]
+print(f"t={a['sim_time']} ep={a['episode']} phase={a['phase']} verdict={a['verdict']} state={s['state']} cmd={s.get('command')}")
+print(f"N={s['north']:.1f} E={s['east']:.1f} H={s['height']:.1f} agl={s['agl_m']} vN={s['velocity_north']:.2f} vE={s['velocity_east']:.2f} vU={s['velocity_up']:.2f} hdg={s['heading_deg']} r={s['roll_deg']} p={s['pitch_deg']} up={s['clearance_up_m']} dn={s['clearance_down_m']} bat={s['battery_percent']} contacts={s['contacts']} arrived={s['arrived']}")
+print("obst:", " ".join(f"{o['bearing_deg']:.0f}@{o['distance']}^{o['rises_to']}" for o in s["obstacles"]))
+for k in s:
+    if k not in ("obstacles",) and k not in ("north","east","height","agl_m","velocity_north","velocity_east","velocity_up","heading_deg","roll_deg","pitch_deg","clearance_up_m","clearance_down_m","battery_percent","contacts","arrived","state","command","aircraft","airframe","goal","distance_to_goal","camera_pitch_deg","camera_yaw_deg","goal_ground_m"):
+        print(k, s[k])

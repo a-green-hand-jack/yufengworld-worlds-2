@@ -1,0 +1,25 @@
+import json
+from pathlib import Path
+
+from pilot import role
+
+
+def save(event):
+    print(json.dumps(event, ensure_ascii=False), flush=True)
+    with Path('landing.jsonl').open('a') as log:
+        log.write(json.dumps(event, ensure_ascii=False) + '\n')
+
+
+if __name__ == '__main__':
+    state = role('aircraft')
+    plane = state['aircraft'][0]
+    if plane['distance_to_goal'] > 0.6 or abs(plane['velocity_north']) + abs(plane['velocity_east']) > 0.7:
+        raise SystemExit('Landing approach not stabilized')
+    save(state)
+    event = role('fly', 'A1', 'land', '--step-seconds', 0.8)
+    save(event)
+    while event['phase'] == 'flying':
+        save(role('aircraft'))
+        event = role('step', '--seconds', 0.8)
+        save(event)
+    save(role('aircraft'))

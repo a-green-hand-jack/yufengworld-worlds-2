@@ -1,0 +1,51 @@
+"""Gimbal sweep from where the aircraft are; accumulate depth points (sim time does not advance)."""
+import sys, numpy as np, lib
+
+
+def sweep(name, yaws=(-90, -60, -30, 0, 30, 60, 90), pitch=5.0):
+    pts = []
+    for yaw in yaws:
+        try:
+            lib.ask('/member/gimbal', {'aircraft': name, 'pitch_deg': pitch, 'yaw_deg': float(yaw)})
+        except RuntimeError:
+            pass                      # answers 503 KeyError 'A1' but the aim is applied
+        st, ac = lib.status()
+        a = ac[name]
+        assert abs(a['camera_yaw_deg'] - yaw) < 0.5 and abs(a['camera_pitch_deg'] - pitch) < 0.5, a
+        d, t = lib.depth(name)
+        pts.append(lib.depth_points(d, a, stride=2))
+    return np.concatenate(pts)
+
+
+def ascii_map(pts, n0, n1, e0, e1, res=3.0, hmin=1.0, hmax=12.0, marks=()):
+    sel = pts[(pts[:, 2] > hmin) & (pts[:, 2] < hmax)]
+    nn = int((n1 - n0) / res); ne = int((e1 - e0) / res)
+    grid = np.zeros((nn, ne), int)
+    i = ((sel[:, 0] - n0) / res).astype(int); j = ((sel[:, 1] - e0) / res).astype(int)
+    ok = (i >= 0) & (i < nn) & (j >= 0) & (j < ne)
+    np.add.at(grid, (i[ok], j[ok]), 1)
+    rows = []
+    for r in range(nn - 1, -1, -1):
+        line = ''
+        for c in range(ne):
+            ch = '.' if grid[r, c] < 3 else ('+' if grid[r, c] < 15 else '#')
+            for (mn, me, mc) in marks:
+                if int((mn - n0) / res) == r and int((me - e0) / res) == c:
+                    ch = mc
+            line += ch
+        rows.append(f'{n0 + (r + 0.5) * res:6.1f} ' + line)
+    return '\n'.join(rows)
+
+
+if __name__ == '__main__':
+    out = sys.argv[1]
+    allp = {}
+    for name in ('A2', 'H2'):
+        allp[name] = sweep(name)
+    np.savez_compressed(out, **allp)
+    st, ac = lib.status()
+    for name, p in allp.items():
+        a = ac[name]
+        print(name, 'east from', a['east'] - 60, 'to', a['east'] + 60, 'res 3 m; top = north')
+        print(ascii_map(p, a['north'] - 60, a['north'] + 12, a['east'] - 60, a['east'] + 60,
+                        marks=[(a['north'], a['east'], 'X')]))

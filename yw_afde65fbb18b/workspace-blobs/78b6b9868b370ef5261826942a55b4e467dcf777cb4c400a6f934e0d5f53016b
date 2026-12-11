@@ -1,0 +1,22 @@
+from pilot import Path, json, log, role
+
+
+def land():
+    report = role('aircraft')
+    aircraft = report['aircraft'][0]
+    if aircraft['distance_to_goal'] > 1 or aircraft['state'] != 'flying':
+        raise RuntimeError('not stabilized over goal')
+    for index in range(15):
+        result = role('step', '--seconds', .7) if index else role('fly', 'A1', 'land', '--step-seconds', .7)
+        log(event='landing-step', response=result)
+        report = role('aircraft'); aircraft = report['aircraft'][0]
+        log(event='descent', time=report['sim_time'], height=aircraft['height'], range_to_goal=aircraft['distance_to_goal'], state=aircraft['state'])
+        if report['verdict'] is not None or aircraft['arrived']:
+            Path('airspace-final.json').write_text(json.dumps(report, ensure_ascii=False, indent=2)+'\n')
+            with Path('DEBRIEF.md').open('a') as stream:
+                print(f"\n环境记录 `airspace-final.json`：{report['sim_time']} s，`{aircraft['state']}`，`arrived={aircraft['arrived']}`；裁决：`{json.dumps(report['verdict'],ensure_ascii=False)}`。",file=stream)
+            return
+    raise RuntimeError('no confirmed landing')
+
+
+if __name__ == '__main__': land()

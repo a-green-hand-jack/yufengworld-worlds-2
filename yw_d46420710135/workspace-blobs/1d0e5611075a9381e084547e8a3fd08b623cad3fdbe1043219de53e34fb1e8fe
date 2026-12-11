@@ -1,0 +1,23 @@
+import sys, json, numpy as np, h, scan
+# usage: go.py N E H SPEED [hlo hhi]  -> goto, step until done, then scan
+N,E,H,S = map(float, sys.argv[1:5])
+hlo=float(sys.argv[5]) if len(sys.argv)>5 else 3; hhi=float(sys.argv[6]) if len(sys.argv)>6 else 20
+log = open('../log/track.jsonl','a')
+h.fly('goto','--north',N,'--east',E,'--height',H,'--speed',S)
+for i in range(60):
+    r = h.step(1.0); a = h.ac()
+    ob = {int(o['bearing_deg']): (o['distance'], o['rises_to']) for o in a['obstacles']}
+    log.write(json.dumps(dict(h.brief(a), ob=ob, contacts=a['contacts'], roll=a['roll_deg'], pitch=a['pitch_deg'], ev=r.get('events')))+'\n'); log.flush()
+    mind = min(o['distance'] for o in a['obstacles']) if a['obstacles'] else 99
+    print(f"t={a['sim_time']:.1f} N={a['north']:.1f} E={a['east']:.1f} h={a['height']:.1f} v=({a['velocity_north']:.1f},{a['velocity_east']:.1f}) goal={a['goal']} ob={[ob.get(b,(99,0))[0] for b in (0,90,180,270)]} mind={mind} con={a['contacts']} ev={[e['text'] for e in r.get('events',[])]}", flush=True)
+    if a['state']!='flying' or a['phase']!='flying': print(json.dumps(a)[:1500]); sys.exit()
+    if mind<2.5: print('STOP close'); h.fly('hover'); break
+    hd=np.degrees(np.arctan2(a['velocity_east'],a['velocity_north']))%360
+    sp=np.hypot(a['velocity_east'],a['velocity_north'])
+    front=min([o['distance'] for o in a['obstacles'] if abs((o['bearing_deg']-hd+180)%360-180)<20] or [99])
+    if sp>2 and front<sp*2.5+4: print('STOP front',front); h.fly('hover'); h.step(1.5); break
+    if (a.get('command') or {}).get('status')=='done': break
+if '--noscan' not in sys.argv:
+    a,P = scan.scan()
+    np.save('../log/lastscan.npy',P)
+    R=np.hypot(P[:,0]-a['north'],P[:,1]-a['east']); P2=P[P[:,2]>hlo+0.15*R]; print(scan.ascii(P2,a,hlo,hhi))

@@ -1,0 +1,175 @@
+"""Autonomous scout / flyer for A1: hop toward the goal on goto commands, map trunks from the depth camera,
+find the orange gates, fly through them in order, land at the goal. Logs everything under runs/<tag>/."""
+import air, jpg, scan, json, os, sys, time, pickle, numpy as np
+
+TAG = sys.argv[1] if len(sys.argv) > 1 else 'run'
+KNOWN = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else {}
+OUT = f'/hutian/repo/fc/runs/{TAG}'; os.makedirs(OUT, exist_ok=True)
+LOG = open(f'{OUT}/log.jsonl', 'a'); EV = open(f'{OUT}/events.txt', 'a')
+GOAL = np.array([330.0, 0.0]); ALT = 4.5; SPEED = float(KNOWN.get('speed', 5.0)); HOP = 26.0; CLEAR = 2.6
+N0, E0, GN, GE = -40, -160, 420, 320
+occ = np.zeros((GN, GE), np.int16)
+gates = [np.array(g, float) for g in KNOWN.get('gates_done', [])]   # centres of gates already passed
+gate_log = []; sightings = []
+
+def say(*a):
+    s = ' '.join(str(x) for x in a); print(s, flush=True); EV.write(s + '\n'); EV.flush()
+
+def st():
+    a = air.ac(); LOG.write(json.dumps(a) + '\n'); LOG.flush(); return a
+
+def add_obs(o, pos):
+    p = o['obs']
+    if not len(p): return
+    r = np.hypot(p[:, 0] - pos[0], p[:, 1] - pos[1]); p = p[(r < 30) & (r > 1.0)]
+    i = (p[:, 0] - N0).astype(int); j = (p[:, 1] - E0).astype(int); m = (i >= 0) & (i < GN) & (j >= 0) & (j < GE)
+    g = np.zeros_like(occ); np.add.at(g, (i[m], j[m]), 1); occ[g >= 6] += 1
+
+def seg_clear(p, q, clear=CLEAR):
+    n = max(2, int(np.hypot(*(q - p)) / 0.5)); ii, jj = np.nonzero(occ > 0)
+    if not len(ii): return True
+    cells = np.stack([ii + N0 + 0.5, jj + E0 + 0.5], -1)
+    for t in np.linspace(0, 1, n):
+        x = p + t * (q - p)
+        if (np.hypot(cells[:, 0] - x[0], cells[:, 1] - x[1]) < clear).any(): return False
+    return True
+
+def lidar_block(a, brg, dist=3.2, half=50):
+    for o in a['obstacles']:
+        d = (o['bearing_deg'] - brg + 180) % 360 - 180
+        if abs(d) <= half and o['distance'] < dist: return o
+    return None
+
+def fly_to(q, speed=None, alt=ALT, guard=True, tol=1.2):
+    """goto q; returns 'ok', 'blocked' or 'ended'."""
+    speed = speed or SPEED
+    air.cmd('goto', north=float(q[0]), east=float(q[1]), height=alt, speed=speed); t_last = None; n_same = 0
+    while True:
+        a = st()
+        if a['phase'] != 'flying' or a['verdict']: return 'ended'
+        pos = np.array([a['north'], a['east']]); v = np.array([a['velocity_north'], a['velocity_east']]); d = np.hypot(*(q - pos))
+        if guard and np.hypot(*v) > 1.0 and d > 3.0:
+            brg = np.degrees(np.arctan2(v[1], v[0])); o = lidar_block(a, brg, 2.2 + 0.35 * np.hypot(*v), 35)
+            if o is not None:
+                air.cmd('hover'); say('BLOCK', a['sim_time'], pos.round(1), o); time.sleep(1.5); return 'blocked'
+        if (a.get('command') or {}).get('status') != 'running' and d < tol + 1.5: return 'ok'
+        if (a.get('command') or {}).get('status') != 'running':
+            n_same += 1
+            if n_same > 8: return 'ok' if d < 3 else 'blocked'
+        time.sleep(0.12)
+
+def find_gate(outs, pos):
+    """orange cluster -> (centre, unit normal, n_points, hmid) or None; also logs bearing-only sightings."""
+    pts = [o['orange'] for o in outs if len(o['orange'])]
+    if not pts: return None
+    p = np.concatenate(pts); p = p[(p[:, 2] > 1.2) & (p[:, 2] < 9.5)]
+    for g in gates: p = p[np.hypot(p[:, 0] - g[0], p[:, 1] - g[1]) > 9.0]
+    if len(p) < 25: return None
+    med = np.median(p[:, :2], 0); p = p[np.hypot(p[:, 0] - med[0], p[:, 1] - med[1]) < 7.0]
+    if len(p) < 25: return None
+    c = p[:, :2].mean(0); _, _, vt = np.linalg.svd(p[:, :2] - c, full_matrices=False); ax = vt[0]
+    s = (p[:, :2] - c) @ ax; lo, hi = np.percentile(s, [3, 97]); c = c + ax * (lo + hi) / 2; nrm = np.array([-ax[1], ax[0]])
+    if (c - pos) @ nrm < 0: nrm = -nrm
+    return c, nrm, len(p), float((np.percentile(p[:, 2], 5) + np.percentile(p[:, 2], 95)) / 2), float(hi - lo)
+
+def sweep(yaws=(-90, 0, 90)):
+    outs = []
+    for y in yaws:
+        o = scan.capture(y); a = st(); o['hd'] = a['heading_deg']; o['yaw'] = y; add_obs(o, o['pos']); outs.append(o)
+        rgb = jpg.decode(open(f"{scan.D}/{o['tag']}.jpg", 'rb').read()); m = scan.orange_mask(rgb)
+        if m.sum() >= 4:
+            us = np.nonzero(m)[1]; brg = (a['heading_deg'] + y + np.degrees(np.arctan((us.mean() - 80) / 80.0))) % 360
+            sightings.append({'t': a['sim_time'], 'pos': o['pos'], 'bearing': float(brg), 'npx': int(m.sum()), 'ndepth': int(len(o['orange']))})
+            say('ORANGE', sightings[-1])
+    air.gimbal(pitch=0, yaw=0)
+    pickle.dump(outs, open(f"{OUT}/sweep_{outs[-1]['tag']}.pkl", 'wb')); np.save(f'{OUT}/occ.npy', occ)
+    json.dump({'sightings': sightings, 'gates': gate_log}, open(f'{OUT}/found.json', 'w'))
+    return outs
+
+def pass_gate(c, nrm, hmid):
+    a = st(); pos = np.array([a['north'], a['east']]); pre = c - 8.0 * nrm
+    say('GATE approach', c.round(1), 'normal', nrm.round(2), 'pre', pre.round(1))
+    if np.hypot(*(pre - pos)) > 2.0:
+        if fly_to(pre, guard=False, speed=min(SPEED, 4.0)) == 'ended': return 'ended'
+    # refine from the pre point, looking at the gate
+    a = st(); pos = np.array([a['north'], a['east']])
+    yaw = (np.degrees(np.arctan2(c[1] - pos[1], c[0] - pos[0])) - a['heading_deg'] + 180) % 360 - 180
+    outs = sweep((float(np.clip(yaw, -90, 90)),)); g = find_gate(outs, pos)
+    if g is not None and g[2] > 80 and np.hypot(*(g[0] - c)) < 5:
+        c, nrm, _, hmid, w = g; say('GATE refined', c.round(2), nrm.round(2), 'hmid', round(hmid, 2), 'w', round(w, 2))
+    alt = ALT
+    a = st(); pos = np.array([a['north'], a['east']])
+    lat = (pos - c) @ np.array([-nrm[1], nrm[0]])
+    if abs(lat) > 1.0:
+        if fly_to(c - 7.0 * nrm, guard=False, speed=3.0) == 'ended': return 'ended'
+    post = c + 8.0 * nrm
+    air.cmd('path', points=[[float(c[0]), float(c[1]), alt], [float(post[0]), float(post[1]), alt]], speed=3.0)
+    while True:
+        a = st()
+        if a['phase'] != 'flying': return 'ended'
+        if (a.get('command') or {}).get('status') != 'running': break
+        time.sleep(0.12)
+    gates.append(c); gate_log.append({'c': c.tolist(), 'n': nrm.tolist(), 'hmid': hmid, 't': a['sim_time']})
+    say('GATE passed', len(gates), c.round(2), 't', a['sim_time']); return 'ok'
+
+def choose_hop(pos, brg0):
+    for hop in (HOP, 16.0, 9.0):
+        for off in (0, 15, -15, 30, -30, 45, -45, 60, -60, 80, -80, 110, -110):
+            b = np.radians(brg0 + off); q = pos + hop * np.array([np.cos(b), np.sin(b)])
+            if seg_clear(pos, q): return q, off, hop
+    return None, None, None
+
+def main():
+    a = st(); say('START', TAG, 'sim', a['sim_time'], 'state', a['state'], 'pos', a['north'], a['east'])
+    if a['state'] == 'landed':
+        air.cmd('takeoff'); time.sleep(3)
+        while st()['agl_m'] < 1.5: time.sleep(0.2)
+    route = [np.array(w, float) for w in KNOWN.get('route', [])]   # optional pre-surveyed waypoints
+    need_gates = int(KNOWN.get('need_gates', 2)); stuck = 0
+    for g in KNOWN.get('gates', []):   # known gates: fly them directly, in order
+        for w in g.get('via', []):
+            fly_to(np.array(w, float))
+        if pass_gate(np.array(g['c'], float), np.array(g['n'], float), g.get('hmid', ALT)) == 'ended': return
+    while True:
+        a = st()
+        if a['phase'] != 'flying' or a['verdict']: say('END', a['phase'], a['verdict']); return
+        pos = np.array([a['north'], a['east']]); dg = np.hypot(*(GOAL - pos))
+        outs = sweep(); g = find_gate(outs, pos)
+        if g is not None and len(gates) < need_gates:
+            say('GATE seen', g[0].round(1), g[1].round(2), 'npts', g[2], 'hmid', round(g[3], 1), 'w', round(g[4], 1))
+            if pass_gate(g[0], g[1], g[3]) == 'ended': return
+            continue
+        if dg < 1.0 or (dg < HOP + 2 and seg_clear(pos, GOAL, 2.0) and len(gates) >= need_gates):
+            r = fly_to(GOAL, speed=3.0, tol=0.5); say('at goal', r)
+            a = st(); say('LAND at', a['north'], a['east'], 'dist', a['distance_to_goal']); air.cmd('land')
+            while True:
+                a = st()
+                if a['state'] == 'landed' or a['phase'] != 'flying': break
+                time.sleep(0.2)
+            say('LANDED', a['north'], a['east'], a['arrived'], a['phase'], a['verdict'], a['sim_time']); return
+        # where to go next: an unresolved orange sighting, else the goal
+        brg0 = np.degrees(np.arctan2(GOAL[1] - pos[1], GOAL[0] - pos[0]))
+        if len(gates) < need_gates:
+            fresh = [s for s in sightings if s['t'] > a['sim_time'] - 6 and all(abs(((np.degrees(np.arctan2(gg[1] - pos[1], gg[0] - pos[0])) - s['bearing'] + 180) % 360) - 180) > 12 for gg in gates)]
+            if fresh:
+                brg0 = max(fresh, key=lambda s: s['npx'])['bearing']; say('toward orange bearing', round(brg0, 1))
+            elif KNOWN.get('search_bearing') is not None:
+                brg0 = KNOWN['search_bearing']
+        q, off, hop = choose_hop(pos, brg0)
+        if q is None:
+            stuck += 1; say('NO HOP', pos.round(1)); air.cmd('turn', turn_deg=120.0); time.sleep(4)
+            if stuck > 5: return
+            continue
+        say('HOP', a['sim_time'], pos.round(1), '->', q.round(1), 'off', off, 'gates', len(gates))
+        if fly_to(q) == 'ended': say('END in hop'); return
+
+try:
+    main()
+except Exception as e:
+    import traceback; say('EXC', traceback.format_exc())
+finally:
+    try:
+        a = air.status(); say('FINAL', json.dumps({k: a[k] for k in ('phase', 'verdict', 'sim_time', 'episode', 'resets_left')}))
+        say('POS', a['aircraft'][0]['north'], a['aircraft'][0]['east'], a['aircraft'][0]['state'])
+    except Exception as e: say('status failed', e)
+    print('HUTIAN_WAKE: scout %s finished' % TAG, flush=True)

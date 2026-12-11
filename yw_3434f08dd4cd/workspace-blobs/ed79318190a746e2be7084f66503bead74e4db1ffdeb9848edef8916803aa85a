@@ -1,0 +1,36 @@
+import json, os, urllib.request, subprocess
+_URL = None
+def url():
+    global _URL
+    if _URL is None:
+        _URL = os.environ.get('AIRSPACE_URL') or subprocess.check_output(['ht-resource', 'url', 'airspace']).decode().strip()
+    return _URL
+_op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def ask(path, body=None, raw=False):
+    import time
+    for attempt in range(6):
+        try:
+            return _ask(path, body, raw)
+        except (ConnectionError, urllib.error.URLError, TimeoutError, OSError) as exc:
+            if isinstance(exc, urllib.error.HTTPError):
+                raise
+            last = exc
+            time.sleep(0.03 * (attempt + 1))
+    raise last
+def _ask(path, body=None, raw=False):
+    req = urllib.request.Request(url().rstrip('/') + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''), 'Content-Type': 'application/json'})
+    try:
+        with _op.open(req, timeout=5) as a:
+            data = a.read()
+            if raw:
+                return data, {k.lower(): v for k, v in a.headers.items()}
+            return json.loads(data)
+    except urllib.error.HTTPError as e:
+        return {'error': e.code, 'said': e.read().decode('utf-8', 'replace')[:300]}
+def status():
+    s = ask('/member/status')
+    return s
+def cmd(action, **kw):
+    b = {'aircraft': 'A1', 'action': action}; b.update(kw)
+    return ask('/member/command', b)

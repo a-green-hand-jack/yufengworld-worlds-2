@@ -1,0 +1,179 @@
+"""Closed-loop street flying for A1 (heading held north, gimbal looks along travel)."""
+import json, math, time, sys
+import numpy as np
+import api, mapping
+
+W = 6.65            # street half width
+LOG = open('/hutian/repo/fly/flight.log', 'a')
+BIAS = [0.0, 0.0]   # est = telemetry + BIAS
+EVENTS = []
+DIRS = {'N': (1, 0, 0), 'E': (0, 1, 90), 'W': (0, -1, -90)}
+
+
+def log(*a):
+    line = ' '.join(str(x) for x in a)
+    print(line, flush=True); LOG.write(line + '\n'); LOG.flush()
+
+
+def obs(a):
+    HEADING[0] = a['heading_deg']
+    return {int(o['bearing_deg']): o['distance'] for o in a['obstacles']}
+
+
+def est(a):
+    HEADING[0] = a['heading_deg']
+    return a['north'] + BIAS[0], a['east'] + BIAS[1]
+
+
+def corner_fix(a):
+    """Offset (north, east) from the centre of the intersection we are in, or None."""
+    o = obs(a)
+    try:
+        ne = min(o[30], o[60]); se = min(o[120], o[150]); sw = min(o[210], o[240]); nw = min(o[300], o[330])
+        card = min(o[0], o[90], o[180], o[270])
+    except KeyError:
+        return None
+    if not all(4.0 < d < 15.0 for d in (ne, se, sw, nw)) or card < 9.0:
+        return None
+    p = sw * sw - ne * ne; q = se * se - nw * nw
+    return (p + q) / (8 * W), (p - q) / (8 * W)
+
+
+HEADING = [0.0]     # last heading seen, for the body-frame conversion
+
+
+def send(vn, ve, vu, dt=0.2, hdg_des=0.0):
+    psi = math.radians(HEADING[0])
+    err = (hdg_des - HEADING[0] + 180.0) % 360.0 - 180.0
+    r = api.cmd('stick', forward=round(vn * math.cos(psi) + ve * math.sin(psi), 3),
+                right=round(-vn * math.sin(psi) + ve * math.cos(psi), 3), up=round(vu, 3),
+                yaw_rate=round(max(-45.0, min(45.0, 2.0 * err)), 2), seconds=0.8, step_seconds=dt)
+    for ev in r.get('events', []) or []:
+        EVENTS.append(ev); log('EVENT', json.dumps(ev, ensure_ascii=False))
+    return r
+
+
+def ahead(a, d, lat_half=3.5, hlo=0.6, hhi=14.0, minpts=25, az_deg=None):
+    """Things across the street ahead: (min forward range, lowest height, highest height, n points) in the corridor."""
+    pts = mapping.scan_points(a, d, sub=2)
+    az = math.radians(a['heading_deg'] + a['camera_yaw_deg'] if az_deg is None else az_deg)
+    dn = pts[:, 0] - a['north']; de = pts[:, 1] - a['east']
+    fwd = dn * math.cos(az) + de * math.sin(az); lat = -dn * math.sin(az) + de * math.cos(az)
+    m = (np.abs(lat) < lat_half) & (pts[:, 2] > hlo) & (pts[:, 2] < hhi) & (fwd > 1.0) & (fwd < 46.0)
+    if m.sum() < minpts:
+        return None
+    f = fwd[m]; h = pts[m, 2]; l = lat[m]
+    r0 = np.percentile(f, 5)
+    near = f < r0 + 4.0
+    return dict(range=round(float(r0), 1), hlo=round(float(np.percentile(h[near], 3)), 1),
+                hhi=round(float(np.percentile(h[near], 97)), 1), n=int(m.sum()),
+                latlo=round(float(l[near].min()), 1), lathi=round(float(l[near].max()), 1))
+
+
+def fly_leg(d, target, axis, vmax=6.0, h=4.5, lat_half=1.5, band=1.3, standoff=14.0, look=True, tol=0.6, ignore_within=0.0, tmax=60.0, vend=0.0, bridge_stop=None, bridge_after=None):
+    """Fly along direction d ('N','E','W') to coordinate `target` on that axis, centred on street axis `axis`.
+    Returns ('arrived'|'blocked'|'timeout', info)."""
+    un, ue, gy = DIRS[d]
+    api.gimbal(pitch=0, yaw=gy)
+    t0 = None; k = 0; seen = None; hist = {}; last_frame = [None]
+    s, a = api.status()
+    while True:
+        if s.get('verdict') or s.get('phase') != 'flying':
+            log('PHASE', s.get('phase'), s.get('verdict')); return 'ended', s
+        if t0 is None: t0 = s['sim_time']
+        n, e = est(a); o = obs(a)
+        along = (n * un + e * ue); goal_along = target * (un + ue)
+        rem = goal_along - along
+        # lateral: walls when in a canyon, else estimate
+        if d == 'N':
+            dl, dr = o.get(270, 99), o.get(90, 99); lat_est = e - axis
+        elif d == 'E':
+            dl, dr = o.get(0, 99), o.get(180, 99); lat_est = -(n - axis)
+        else:
+            dl, dr = o.get(180, 99), o.get(0, 99); lat_est = (n - axis)
+        if dl < 10 and dr < 10 and abs(dl + dr - 2 * W) < 2.0:
+            lat = (dr - dl) / 2.0 * -1.0   # + = right of centre
+            # learn bias on the lateral axis
+            if d == 'N': BIAS[1] += 0.1 * ((axis + lat) - e)
+            elif d == 'E': BIAS[0] += 0.1 * ((axis - lat) - n)
+            else: BIAS[0] += 0.1 * ((axis + lat) - n)
+            src = 'wall'
+        else:
+            lat = lat_est; src = 'est'
+        v = max(min(vmax, math.sqrt(max(0.0, 2 * 1.5 * (abs(rem) - 0.3)) + vend * vend)), 0.0) * (1 if rem > 0 else -1)
+        blocked = None
+        hist[round(s['sim_time'], 2)] = a
+        ah = None
+        if look:
+            dd, hd = api.depth(); tf = float(hd['x-sim-time'])
+            if tf != last_frame[0]:
+                last_frame[0] = tf
+                key = min(hist, key=lambda t: abs(t - tf))
+                if abs(key - tf) <= 0.03 and abs((hist[key]['camera_yaw_deg'] + hist[key]['heading_deg'] - gy + 180) % 360 - 180) < 12:
+                    ah = ahead(hist[key], dd, lat_half=lat_half, hlo=max(1.0, h - band), hhi=h + band, minpts=40, az_deg=gy)
+                    if ah: ah['range'] = round(ah['range'] - (s['sim_time'] - key) * abs(v), 1)
+                    br = ahead(hist[key], dd, lat_half=3.0, hlo=h + 2.0, hhi=h + 7.0, minpts=150, az_deg=gy) if bridge_stop else None
+                    if br:
+                        br['range'] = round(br['range'] - (s['sim_time'] - key) * abs(v), 1)
+                        if bridge_after is None or (along + br['range']) > bridge_after * (un + ue) + 0.0:
+                            if br['range'] < bridge_stop + 0.5:
+                                send(0, 0, 0); log('BRIDGE', br, f"est=({n:.1f},{e:.1f})"); return 'bridge', br
+                            v = min(v, math.sqrt(2 * 1.5 * max(0.0, br['range'] - bridge_stop)) + 0.3)
+                    wide = ahead(hist[key], dd, lat_half=4.0, hlo=1.8, hhi=7.5, minpts=120, az_deg=gy)
+                    if wide and wide['range'] < rem - 8:
+                        log(f"STRUCT t={s['sim_time']:.1f} est=({n:.1f},{e:.1f}) {wide}")
+            if a.get('clearance_up_m') is not None:
+                log(f"OVERHEAD t={s['sim_time']:.1f} est=({n:.1f},{e:.1f}) h={a['height']:.1f} up={a['clearance_up_m']}")
+            if ah and ah['range'] < rem - ignore_within:
+                seen = ah
+                if ah['range'] < standoff + 0.5:
+                    blocked = ah
+                v = min(v, math.sqrt(2 * 1.5 * max(0.0, ah['range'] - standoff)) + 0.3)
+        vlat = max(-1.5, min(1.5, -0.8 * lat))
+        rn, re_ = {'N': (0, 1), 'E': (-1, 0), 'W': (1, 0)}[d]
+        vn = v * un + vlat * rn
+        ve = v * ue + vlat * re_
+        vu = max(-1.5, min(1.5, 1.2 * (h - a['height'])))
+        if k % 5 == 0:
+            log(f"t={s['sim_time']:.1f} {d} est=({n:.1f},{e:.1f}) h={a['height']:.1f} rem={rem:.1f} lat={lat:.2f}/{src} v={v:.1f} "
+                f"dl={dl:.1f} dr={dr:.1f} up={a.get('clearance_up_m')} bias=({BIAS[0]:.1f},{BIAS[1]:.1f}) seen={seen}")
+        if blocked:
+            send(0, 0, vu); log('BLOCKED', blocked); return 'blocked', blocked
+        if abs(rem) < tol and vend == 0.0 or (vend > 0 and rem < tol):
+            if vend == 0.0: send(0, 0, vu)
+            return 'arrived', seen
+        if s['sim_time'] - t0 > tmax:
+            send(0, 0, vu); return 'timeout', seen
+        send(vn, ve, vu)
+        s, a = api.status(); k += 1
+
+
+def hold(target_n, target_e, seconds, h=4.5, use_fix=True):
+    """Hover on the intersection centre (target), refining the bias from the corners."""
+    s, a = api.status(); t0 = s['sim_time']; k = 0
+    while s['sim_time'] - t0 < seconds:
+        if use_fix:
+            f = corner_fix(a)
+            if f:
+                BIAS[0] += 0.3 * ((target_n + f[0]) - (a['north'] + BIAS[0]))
+                BIAS[1] += 0.3 * ((target_e + f[1]) - (a['east'] + BIAS[1]))
+        n, e = est(a)
+        vn = max(-2, min(2, 0.9 * (target_n - n))); ve = max(-2, min(2, 0.9 * (target_e - e)))
+        vu = max(-1.5, min(1.5, 1.2 * (h - a['height'])))
+        if k % 5 == 0:
+            log(f"t={s['sim_time']:.1f} HOLD est=({n:.1f},{e:.1f}) tel=({a['north']:.1f},{a['east']:.1f}) h={a['height']:.1f} fix={corner_fix(a)} "
+                f"v=({a['velocity_north']:.1f},{a['velocity_east']:.1f}) bias=({BIAS[0]:.1f},{BIAS[1]:.1f})")
+        send(vn, ve, vu)
+        s, a = api.status(); k += 1
+    return s, a
+
+
+def survey(tag=''):
+    out = {}
+    for name, yaw in (('W', -90), ('N', 0), ('E', 90)):
+        api.gimbal(pitch=8, yaw=yaw); s, a = api.status(); d, _ = api.depth()
+        out[name] = (ahead(a, d), ahead(a, d, lat_half=5.5, hlo=1.2, hhi=30))
+        api.jpg(f'/tmp/s_{tag}_{name}.jpg')
+        log('SURVEY', tag, name, out[name])
+    api.gimbal(pitch=0, yaw=0)
+    return out

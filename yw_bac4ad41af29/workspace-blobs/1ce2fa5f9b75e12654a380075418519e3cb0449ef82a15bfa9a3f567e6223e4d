@@ -1,0 +1,42 @@
+"""Project a camera depth map into world north/east/height points."""
+import sys, json, numpy as np
+
+def project(depth, north, east, height, heading_deg, cam_pitch_deg, cam_yaw_deg=0.0, f=160.0, cx=160.0, cy=90.0):
+    h, w = depth.shape
+    u, v = np.meshgrid(np.arange(w), np.arange(h))
+    z = depth
+    x = (u - cx) / f * z      # right
+    y = (v - cy) / f * z      # down
+    # camera frame -> level frame (forward, right, up) with pitch (positive up)
+    p = np.radians(cam_pitch_deg)
+    fwd = z * np.cos(p) + y * np.sin(p)
+    up = z * np.sin(p) - y * np.cos(p)
+    yaw = np.radians(heading_deg + cam_yaw_deg)
+    n = north + fwd * np.cos(yaw) - x * np.sin(yaw)
+    e = east + fwd * np.sin(yaw) + x * np.cos(yaw)
+    hh = height + up
+    ok = z > 0
+    return n[ok], e[ok], hh[ok]
+
+def occupancy(n, e, hh, hmin=1.5, cell=2.0):
+    m = hh > hmin
+    return n[m], e[m], hh[m]
+
+if __name__ == "__main__":
+    d = np.load(sys.argv[1])
+    north, east, height, heading, pitch = map(float, sys.argv[2:7])
+    yawc = float(sys.argv[7]) if len(sys.argv) > 7 else 0.0
+    n, e, hh = project(d, north, east, height, heading, pitch, yawc)
+    print("valid", len(n), "of", d.size, "depth range", d[d > 0].min(), d.max())
+    # coarse table: for east bins, north bins -> max height
+    eb = np.round(e / 4) * 4
+    nb = np.round(n / 8) * 8
+    es = sorted(set(eb)); ns = sorted(set(nb), reverse=True)
+    print("rows north, cols east; cell = max height seen (.. none)")
+    print("      " + " ".join(f"{int(x):4d}" for x in es))
+    for nn in ns:
+        row = []
+        for ee in es:
+            m = (eb == ee) & (nb == nn)
+            row.append(f"{hh[m].max():4.0f}" if m.sum() > 3 else "  ..")
+        print(f"{int(nn):5d} " + " ".join(row))

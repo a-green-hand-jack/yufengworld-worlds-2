@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""tower-south's lockstep stepper: submit a step, read the tracks, log both.
+
+Runs until the flight's verdict, so the clock is never held by tower-south.
+Each sample goes to log/tracks.jsonl; one line per sample is printed.
+"""
+import json, subprocess, sys, time
+
+LOG = "/hutian/repo/log/tracks.jsonl"
+SECONDS = sys.argv[1] if len(sys.argv) > 1 else "2"
+
+
+def call(*args):
+    try:
+        out = subprocess.run(["ht-role", *args], capture_output=True, text=True, timeout=300)
+        return json.loads(out.stdout)
+    except Exception as e:  # logged, retried by the loop
+        return {"error": repr(e)[:300]}
+
+
+errors = 0
+prev = None
+while True:
+    s = call("step", "--seconds", SECONDS)
+    t = call("tracks")
+    with open(LOG, "a") as f:
+        f.write(json.dumps({"wall": time.time(), "step": s, "tracks": t}) + "\n")
+    ids = sorted(json.dumps(x, sort_keys=True)[:0] or str(x.get("id", x.get("aircraft", x.get("name", "?"))))
+                 for st in t.get("stations", {}).values() for x in st) if "stations" in t else None
+    print(json.dumps({"sim": t.get("sim_time"), "phase": t.get("phase"), "ids": ids,
+                      "waiting_for": s.get("waiting_for"), "events": s.get("events"),
+                      "err": s.get("error") or t.get("error")}), flush=True)
+    if ids is not None and prev is not None and ids != prev:
+        print(f"HUTIAN_WAKE: tracks changed at sim {t.get('sim_time')}: {prev} -> {ids}", flush=True)
+    if ids is not None:
+        prev = ids
+    if t.get("verdict") is not None or (t.get("phase") not in (None, "flying")):
+        print(f"HUTIAN_WAKE: flight ended: phase {t.get('phase')} verdict {json.dumps(t.get('verdict'))[:300]}", flush=True)
+        break
+    if "error" in s or "error" in t:
+        errors += 1
+        if errors > 20:
+            print("HUTIAN_WAKE: stepper gave up after repeated errors", flush=True)
+            sys.exit(1)
+        time.sleep(3)
+    else:
+        errors = 0

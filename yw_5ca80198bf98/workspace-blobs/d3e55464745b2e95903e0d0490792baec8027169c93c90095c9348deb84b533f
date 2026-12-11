@@ -1,0 +1,118 @@
+"""Plan a clear polyline under the canopy through G1 and G2, from the published map."""
+import heapq
+import json
+import math
+import sys
+
+import numpy as np
+
+FLY_H = 4.6          # gate centre height, well under the canopy bottoms (>= 8.48 m)
+RES = 0.5
+HARD = 2.5           # metres kept from any trunk face (hard)
+SOFT = 6.0           # clearance preferred where the forest allows it
+
+
+def load(path):
+    d = json.load(open(path))
+    low = [o for o in d['obstacles'] if o['bottom'] < FLY_H + 2.5 and o['top'] > FLY_H - 2.5]
+    return d, low
+
+
+def clearance(p, low):
+    """Distance from point(s) p (N, E) to the nearest low obstacle face."""
+    p = np.atleast_2d(p)
+    best = np.full(len(p), 1e9)
+    for o in low:
+        dn = np.maximum(np.maximum(o['north'][0] - p[:, 0], p[:, 0] - o['north'][1]), 0)
+        de = np.maximum(np.maximum(o['east'][0] - p[:, 1], p[:, 1] - o['east'][1]), 0)
+        best = np.minimum(best, np.hypot(dn, de))
+    return best
+
+
+def seg_clearance(a, b, low, n=None):
+    a, b = np.asarray(a, float), np.asarray(b, float)
+    n = n or max(2, int(np.linalg.norm(b - a) / 0.1))
+    pts = a + np.linspace(0, 1, n)[:, None] * (b - a)
+    return clearance(pts, low).min()
+
+
+def astar(a, b, low, lo=(-32, -108), hi=(362, 108)):
+    nn = int((hi[0] - lo[0]) / RES) + 1
+    ne = int((hi[1] - lo[1]) / RES) + 1
+    gn, ge = np.meshgrid(lo[0] + RES * np.arange(nn), lo[1] + RES * np.arange(ne), indexing='ij')
+    clr = clearance(np.column_stack([gn.ravel(), ge.ravel()]), low).reshape(nn, ne)
+    cost = 1.0 + 3.0 * np.clip((SOFT - clr) / SOFT, 0, 1) ** 2
+    blocked = clr < HARD
+    ij = lambda p: (int(round((p[0] - lo[0]) / RES)), int(round((p[1] - lo[1]) / RES)))
+    s, g = ij(a), ij(b)
+    dist = {s: 0.0}
+    prev = {}
+    heap = [(0.0, s)]
+    moves = [(di, dj, math.hypot(di, dj)) for di in (-1, 0, 1) for dj in (-1, 0, 1) if di or dj]
+    while heap:
+        f, u = heapq.heappop(heap)
+        if u == g:
+            break
+        du = dist[u]
+        for di, dj, w in moves:
+            v = (u[0] + di, u[1] + dj)
+            if not (0 <= v[0] < nn and 0 <= v[1] < ne) or blocked[v]:
+                continue
+            nd = du + w * RES * cost[v]
+            if nd < dist.get(v, 1e18):
+                dist[v] = nd
+                prev[v] = u
+                heapq.heappush(heap, (nd + math.hypot(v[0] - g[0], v[1] - g[1]) * RES, v))
+    path = [g]
+    while path[-1] != s:
+        path.append(prev[path[-1]])
+    path.reverse()
+    return [(lo[0] + RES * i, lo[1] + RES * j) for i, j in path]
+
+
+def shortcut(pts, low, keep):
+    """Greedy line-of-sight simplification that keeps `keep` metres from every trunk."""
+    out = [pts[0]]
+    i = 0
+    while i < len(pts) - 1:
+        j = len(pts) - 1
+        while j > i + 1 and seg_clearance(pts[i], pts[j], low) < keep:
+            j -= 1
+        out.append(pts[j])
+        i = j
+    return out
+
+
+def plan(flight_json):
+    d, low = load(flight_json)
+    a1 = d['your_aircraft']['A1']
+    anchors = [tuple(a1['start'])]
+    fixed = []
+    for g in d['gates']:
+        h = math.radians(g['heading_deg'])
+        c = np.array(g['position'][:2])
+        u = np.array([math.cos(h), math.sin(h)])
+        pre, post = tuple(c - 5.0 * u), tuple(c + 5.0 * u)
+        anchors += [pre, post]
+        fixed.append((pre, post))
+    anchors.append(tuple(a1['goal']))
+    route = [anchors[0]]
+    for k in range(0, len(anchors) - 1):
+        a, b = anchors[k], anchors[k + 1]
+        if (a, b) in fixed:
+            route.append(b)
+            continue
+        leg = shortcut(astar(a, b, low), low, keep=3.5)
+        route += leg[1:]
+    return d, low, route
+
+
+if __name__ == '__main__':
+    d, low, route = plan(sys.argv[1])
+    total = 0
+    for a, b in zip(route, route[1:]):
+        L = math.hypot(b[0] - a[0], b[1] - a[1])
+        total += L
+        print(f'({a[0]:7.2f},{a[1]:7.2f}) -> ({b[0]:7.2f},{b[1]:7.2f}) len {L:6.1f} hdg {math.degrees(math.atan2(b[1]-a[1], b[0]-a[0])):7.1f} clr {seg_clearance(a, b, low):5.2f}')
+    print('total', round(total, 1))
+    json.dump([list(map(float, p)) for p in route], open(sys.argv[2], 'w'))

@@ -1,0 +1,35 @@
+"""Guarded take-off after a reset (lockstep clock).
+
+Episode 2 tipped over on the ground at lift-off right after `ht-role reset` (take-off sent at t=0 with
+the tuned params already set). This restores the episode-1 take-off configuration, lets the autopilot
+sit for WAIT seconds first, and watches the lift-off at 0.2 s; a tilt on the ground cuts thrust.
+"""
+import sys, json, fl
+
+H = 4.8
+DEFAULTS = {'MPC_THR_HOVER': 0.6, 'MPC_XY_VEL_MAX': 12.0, 'MPC_XY_VEL_I_ACC': 0.4, 'MPC_XY_P': 0.95}
+WAIT = float(sys.argv[1]) if len(sys.argv) > 1 else 20.0
+
+p = fl._run(['params', 'A1'] + sum((['--set', '%s=%s' % kv] for kv in DEFAULTS.items()), []))
+fl.log('params', {'params': p.get('params')}); print({k: p['params'][k] for k in DEFAULTS})
+t = 0.0
+while t < WAIT:
+    fl.step(2.0); t += 2.0; x = fl.state()
+    print(fl.brief(x), x['angular_velocity_body'], x['specific_force_body'])
+fl.fly('takeoff', height=H)
+ok = False
+for _ in range(150):
+    r = fl.step(0.2); x = fl.state()
+    print(fl.brief(x), x['angular_velocity_body'], r.get('events') or '')
+    if x['phase'] != 'flying':
+        break
+    if x['height'] < 0.25 and (abs(x['roll_deg']) > 6 or abs(x['pitch_deg']) > 6):
+        print('ABORT: tilting on the ground, cutting thrust')
+        fl.fly('ctbr', roll_rate=0, pitch_rate=0, yaw_rate=0, thrust=0, seconds=3)
+        for _ in range(6):
+            fl.step(0.5); x = fl.state(); print(fl.brief(x), 'abort')
+        break
+    if any('finished takeoff' in e.get('text', '') for e in r.get('events', [])):
+        ok = True; break
+print(json.dumps({'takeoff_ok': ok})); fl.log('takeoff', {'ok': ok})
+sys.exit(0 if ok else 1)

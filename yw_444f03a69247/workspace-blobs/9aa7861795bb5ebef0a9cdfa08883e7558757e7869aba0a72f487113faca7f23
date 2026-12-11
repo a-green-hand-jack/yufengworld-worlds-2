@@ -1,0 +1,30 @@
+import json, os, urllib.request
+CTX = json.load(open(os.environ['HT_RESOURCE_CONTEXT']))
+def _url():
+    def find(o):
+        if isinstance(o, dict):
+            if o.get('id') == 'airspace' and o.get('url'):
+                return o['url']
+            for v in o.values():
+                r = find(v)
+                if r: return r
+        elif isinstance(o, list):
+            for v in o:
+                r = find(v)
+                if r: return r
+    return find(CTX)
+URL = _url().rstrip('/')
+TOK = os.environ.get('HT_RESOURCE_TOKEN', '')
+_op = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def ask_raw(path, body=None, timeout=10):
+    req = urllib.request.Request(URL + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + TOK, 'Content-Type': 'application/json'})
+    with _op.open(req, timeout=timeout) as a:
+        return a.read(), {k.lower(): v for k, v in a.headers.items()}
+def ask(path, body=None, timeout=10):
+    return json.loads(ask_raw(path, body, timeout)[0])
+def status():
+    return ask('/member/status')
+def cmd(action, **kw):
+    b = {'aircraft': 'A1', 'action': action}; b.update(kw)
+    return ask('/member/command', b)

@@ -1,0 +1,43 @@
+import json, subprocess, sys, time, math
+H = 3.0
+WPS = [  # north, east, speed, dwell_s, name
+    (60, -84, 6.5, 0, 'c1'), (60, 28, 6.5, 0, 'S1'), (120, 28, 6.5, 0, 'c2'),
+    (120, 84, 6.0, 3.0, 'S2'), (180, 84, 6.5, 0, 'c3'), (180, -84, 7.5, 0, 'S3'),
+    (240, -84, 6.5, 3.0, 'S4'), (240, 28, 7.0, 0, 'S5'), (300, 28, 6.5, 0, 'c4'),
+    (300, 84, 6.5, 0, 'S6'), (300, -28, 7.0, 0, 'c5'), (345, -28, 6.0, 0, 'goal'),
+]
+start = int(sys.argv[1]) if len(sys.argv) > 1 else 0
+log = open('/hutian/repo/flight/log.jsonl', 'a')
+def sh(*a):
+    r = subprocess.run(['ht-role', *a], capture_output=True, text=True)
+    try: return json.loads(r.stdout)
+    except Exception: return {'err': r.stdout + r.stderr}
+def state():
+    d = sh('aircraft')
+    if 'aircraft' not in d: print('ERR', d, flush=True); return None, d
+    a = d['aircraft'][0]; a['sim_time'] = d['sim_time']; a['verdict'] = d.get('verdict'); a['phase'] = d.get('phase')
+    log.write(json.dumps(a) + '\n'); log.flush()
+    return a, d
+for i in range(start, len(WPS)):
+    n, e, v, dwell, name = WPS[i]
+    print('GOTO', name, sh('fly', 'A1', 'goto', '--north', str(n), '--east', str(e), '--height', str(H), '--speed', str(v)), flush=True)
+    while True:
+        a, d = state()
+        if a is None: continue
+        if a['verdict'] or a['phase'] != 'flying': print('END', d.get('verdict'), a['phase'], flush=True); sys.exit()
+        dist = math.hypot(a['north'] - n, a['east'] - e)
+        sp = math.hypot(a['velocity_north'], a['velocity_east'])
+        print(f"t={a['sim_time']:.1f} {name} n={a['north']:.1f} e={a['east']:.1f} h={a['height']:.1f} sp={sp:.1f} d={dist:.1f} up={a['clearance_up_m']} st={a['state']} cmd={a['command'] and a['command'].get('status')}", flush=True)
+        if dist < 2.0 and (sp < 2.5 or dist < 1.0): break
+    if dwell:
+        t0 = a['sim_time']
+        while True:
+            a, d = state()
+            if a and a['sim_time'] - t0 >= dwell: break
+        print('DWELL done', name, flush=True)
+print('LAND', sh('fly', 'A1', 'land'), flush=True)
+while True:
+    a, d = state()
+    if a is None: continue
+    print(f"t={a['sim_time']:.1f} land n={a['north']:.1f} e={a['east']:.1f} h={a['height']:.1f} st={a['state']} arrived={a['arrived']} verdict={a['verdict']}", flush=True)
+    if a['verdict'] or a['arrived'] or a['phase'] != 'flying': print('FINAL', json.dumps(d)[:600]); break

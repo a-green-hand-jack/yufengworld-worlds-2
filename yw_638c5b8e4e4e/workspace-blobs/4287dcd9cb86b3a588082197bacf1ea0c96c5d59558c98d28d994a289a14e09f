@@ -1,0 +1,21 @@
+#!/usr/bin/env python3
+"""Print a compact view of my aircraft (ht-role aircraft)."""
+import json, subprocess, sys
+
+def state():
+    return json.loads(subprocess.run(["ht-role", "aircraft"], capture_output=True, text=True).stdout)
+
+def show(d):
+    print("t=%.2f phase=%s verdict=%s" % (d["sim_time"], d["phase"], d.get("verdict")))
+    for a in d["aircraft"]:
+        c = a["command"] or {}
+        print("%s %s N%.1f E%.1f h%.2f agl%.1f hdg%.0f v(%.1f,%.1f,%.1f) bat%.2f goal%.1f cmd=%s/%s up=%s dn=%s" % (
+            a["aircraft"], a["state"], a["north"], a["east"], a["height"], a["agl_m"], a["heading_deg"],
+            a["velocity_north"], a["velocity_east"], a["velocity_up"], a["battery_percent"],
+            a["distance_to_goal"], c.get("action"), c.get("status"), a["clearance_up_m"], a["clearance_down_m"]))
+        print("   obs " + " ".join("%d:%.0f^%.0f" % (o["bearing_deg"], o["distance"], o["rises_to"]) for o in a["obstacles"]))
+        if a["contacts"]:
+            print("   contacts", json.dumps(a["contacts"]))
+
+if __name__ == "__main__":
+    show(state())

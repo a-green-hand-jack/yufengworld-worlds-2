@@ -1,0 +1,128 @@
+"""Plan a 2D route under the canopy: start -> G1 -> G2 -> goal, clear of trunks.
+
+Reads flight.json (the output of `ht-role flight`), writes route.json: a
+polyline of [north, east] points flown at a constant height through the gates.
+"""
+import heapq
+import json
+import math
+import sys
+
+import numpy as np
+
+FLIGHT = sys.argv[1] if len(sys.argv) > 1 else "flight.json"
+OUT = sys.argv[2] if len(sys.argv) > 2 else "route.json"
+MARGIN = 3.5      # metres kept from every trunk and wall when planning
+LOS_MARGIN = 3.0  # metres kept when straightening the path
+RES = 0.5
+FLY_H = 4.8
+GATE_RUN = 7.0    # straight run before and after each gate plane
+
+f = json.load(open(FLIGHT))
+obs = [o for o in f["obstacles"] if o["bottom"] < FLY_H + 2.5]
+n0, n1 = -30.0, 315.0
+e0, e1 = -100.0, 100.0
+NN = int((n1 - n0) / RES) + 1
+NE = int((e1 - e0) / RES) + 1
+ns = n0 + RES * np.arange(NN)
+es = e0 + RES * np.arange(NE)
+
+
+def blocked_grid(margin):
+    g = np.zeros((NN, NE), bool)
+    for o in obs:
+        mn = (ns >= o["north"][0] - margin) & (ns <= o["north"][1] + margin)
+        me = (es >= o["east"][0] - margin) & (es <= o["east"][1] + margin)
+        g |= mn[:, None] & me[None, :]
+    return g
+
+
+def dist_to_obs(p):
+    d = 1e9
+    for o in obs:
+        dn = max(o["north"][0] - p[0], 0, p[0] - o["north"][1])
+        de = max(o["east"][0] - p[1], 0, p[1] - o["east"][1])
+        d = min(d, math.hypot(dn, de))
+    return d
+
+
+def seg_clear(a, b, margin):
+    L = math.hypot(b[0] - a[0], b[1] - a[1])
+    k = max(2, int(L / 0.25) + 1)
+    for i in range(k + 1):
+        t = i / k
+        if dist_to_obs((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))) < margin:
+            return False
+    return True
+
+
+def idx(p):
+    return (int(round((p[0] - n0) / RES)), int(round((p[1] - e0) / RES)))
+
+
+def astar(a, b, grid):
+    s, g = idx(a), idx(b)
+    openq = [(0.0, s)]
+    cost = {s: 0.0}
+    came = {}
+    moves = [(dn, de, math.hypot(dn, de)) for dn in (-1, 0, 1) for de in (-1, 0, 1) if dn or de]
+    while openq:
+        _, c = heapq.heappop(openq)
+        if c == g:
+            break
+        for dn, de, w in moves:
+            n = (c[0] + dn, c[1] + de)
+            if not (0 <= n[0] < NN and 0 <= n[1] < NE) or (grid[n] and n != g and n != s):
+                continue
+            nc = cost[c] + w
+            if nc < cost.get(n, 1e18):
+                cost[n] = nc
+                came[n] = c
+                heapq.heappush(openq, (nc + math.hypot(n[0] - g[0], n[1] - g[1]), n))
+    if g not in came and g != s:
+        raise SystemExit(f"no path {a} -> {b}")
+    path = [g]
+    while path[-1] != s:
+        path.append(came[path[-1]])
+    path.reverse()
+    pts = [a] + [(n0 + RES * i, e0 + RES * j) for i, j in path[1:-1]] + [b]
+    # string pulling
+    out = [pts[0]]
+    i = 0
+    while i < len(pts) - 1:
+        j = len(pts) - 1
+        while j > i + 1 and not seg_clear(pts[i], pts[j], LOS_MARGIN):
+            j -= 1
+        out.append(pts[j])
+        i = j
+    return out
+
+
+start = tuple(f["your_aircraft"]["A1"]["start"])
+goal = tuple(f["your_aircraft"]["A1"]["goal"])
+keys = [start]
+gate_idx = []
+for g in f["gates"]:
+    h = math.radians(g["heading_deg"])
+    d = (math.cos(h), math.sin(h))
+    c = g["position"]
+    pre = (c[0] - GATE_RUN * d[0], c[1] - GATE_RUN * d[1])
+    post = (c[0] + GATE_RUN * d[0], c[1] + GATE_RUN * d[1])
+    print(g["name"], "pre", pre, "post", post, "clear pre/centre/post",
+          round(dist_to_obs(pre), 2), round(dist_to_obs(c), 2), round(dist_to_obs(post), 2))
+    keys += [pre, post]
+keys.append(goal)
+print("goal clearance", round(dist_to_obs(goal), 2), "start clearance", round(dist_to_obs(start), 2))
+
+grid = blocked_grid(MARGIN)
+route = [start]
+for a, b in zip(keys[:-1], keys[1:]):
+    seg = astar(a, b, grid)
+    route += seg[1:]
+length = sum(math.hypot(b[0] - a[0], b[1] - a[1]) for a, b in zip(route[:-1], route[1:]))
+for a, b in zip(route[:-1], route[1:]):
+    m = min(dist_to_obs((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]))) for t in np.linspace(0, 1, 200))
+    print(f"({a[0]:7.2f},{a[1]:7.2f}) -> ({b[0]:7.2f},{b[1]:7.2f})  len {math.hypot(b[0]-a[0], b[1]-a[1]):6.1f}  min clearance {m:5.2f}")
+print("length", round(length, 1))
+json.dump({"height": FLY_H, "route": [list(p) for p in route],
+           "gates": f["gates"], "goal": list(goal)}, open(OUT, "w"), indent=1)

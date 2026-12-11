@@ -1,0 +1,91 @@
+"""Closed-loop street-centreline follower for A1 (lockstep clock, velocity commands)."""
+import json, math, os, sys, time
+import hl
+
+FLIGHT = json.load(open('/hutian/repo/plan/flight.json'))
+LOW = [o for o in FLIGHT['obstacles'] if o['bottom'] < 8.5]
+PROG = '/hutian/repo/fly/progress.json'
+
+H = 5.0
+WP = [(0, -84), (0, 84), (128, 84), (128, -28), (256, -28), (256, 84), (256, -84), (310, -84), (310, 28)]
+# speed to hold at each vertex and the radius at which the next leg takes over
+VV = {1: 2.5, 2: 2.5, 3: 2.5, 4: 2.5, 5: 0.6, 6: 2.5, 7: 2.5, 8: 0.0}
+RSW = {1: 2.5, 2: 2.5, 3: 2.5, 4: 2.5, 5: 0.8, 6: 2.5, 7: 2.5}
+VC, ADEC = 7.0, 2.0
+STATIONS = [(58, 70, 78, 90), (122, 134, -34, -22), (250, 262, 78, 90), (250, 262, -90, -78)]
+
+def clear(n, e):
+    best = 1e9
+    for o in LOW:
+        dn = max(o['north'][0] - n, 0, n - o['north'][1]); de = max(o['east'][0] - e, 0, e - o['east'][1])
+        best = min(best, math.hypot(dn, de))
+    return best
+
+def main(wall_budget):
+    t0 = time.time()
+    prog = json.load(open(PROG)) if os.path.exists(PROG) else {'seg': 0, 'visited': [], 'max_speed': 0, 'min_clear': 1e9, 'hmin': 99, 'hmax': 0}
+    while time.time() - t0 < wall_budget:
+        s = hl.state()
+        n, e, h = s['north'], s['east'], s['height']
+        vn, ve = s['velocity_north'], s['velocity_east']
+        sp = math.hypot(vn, ve)
+        c = clear(n, e)
+        prog['max_speed'] = max(prog['max_speed'], sp); prog['min_clear'] = min(prog['min_clear'], c)
+        prog['hmin'] = min(prog['hmin'], h); prog['hmax'] = max(prog['hmax'], h)
+        for i, b in enumerate(STATIONS):
+            if b[0] <= n <= b[1] and b[2] <= e <= b[3] and i + 1 not in prog['visited']:
+                prog['visited'].append(i + 1); print('STATION', i + 1, 'at', s['sim_time'], n, e, h, flush=True)
+        if s['contacts'] or s['phase'] != 'flying' or s['verdict'] or c < 3.0 or not (3.5 <= h <= 6.8):
+            print('STOP: anomaly', {k: s[k] for k in ('sim_time', 'north', 'east', 'height', 'contacts', 'phase', 'verdict', 'state')}, 'clear', c, flush=True)
+            hl.fly('hover')
+            break
+        i = prog['seg']
+        a, b = WP[i], WP[i + 1]
+        seglen = math.hypot(b[0] - a[0], b[1] - a[1])
+        un, ue = (b[0] - a[0]) / seglen, (b[1] - a[1]) / seglen
+        along = (n - a[0]) * un + (e - a[1]) * ue
+        dvert = math.hypot(b[0] - n, b[1] - e)
+        last = (i + 1 == len(WP) - 1)
+        if not last and dvert < RSW[i + 1]:
+            prog['seg'] = i + 1; json.dump(prog, open(PROG, 'w')); continue
+        drem = max(seglen - along, 0.0)
+        vv = VV[i + 1]
+        v = min(VC, math.sqrt(vv * vv + 2 * ADEC * max(drem - 1.0, 0.0)))
+        if last and dvert < 1.5:
+            # position hold over the goal, then land
+            cn, ce = 1.2 * (b[0] - n), 1.2 * (b[1] - e)
+            if dvert < 0.35 and sp < 0.3:
+                json.dump(prog, open(PROG, 'w'))
+                print('OVER GOAL', s['sim_time'], n, e, h, 'visited', prog['visited'], flush=True)
+                return 'land'
+            dt = 0.2
+        else:
+            L = max(3.0, 1.0 * sp)
+            tgt_along = along + L
+            if tgt_along <= seglen or last or RSW[i + 1] < 1.5:
+                ta = min(tgt_along, seglen)
+                tn, te = a[0] + un * ta, a[1] + ue * ta
+            else:
+                c2 = WP[i + 2]; l2 = math.hypot(c2[0] - b[0], c2[1] - b[1]); ex = tgt_along - seglen
+                tn, te = b[0] + (c2[0] - b[0]) / l2 * ex, b[1] + (c2[1] - b[1]) / l2 * ex
+            d = math.hypot(tn - n, te - e) or 1e-6
+            v = max(v, 0.4)
+            cn, ce = v * (tn - n) / d, v * (te - e) / d
+            dt = 0.5 if (drem > 22 and along > 6) else 0.25
+        up = max(-1.0, min(1.0, 1.2 * (H - h)))
+        r = hl.fly('velocity', north=round(cn, 2), east=round(ce, 2), up=round(up, 2), seconds=1.5, step=dt)
+        if not r.get('accepted'):
+            print('STOP: command refused', r, flush=True); break
+        for ev in r.get('events', []):
+            print('EVENT', ev, flush=True)
+        if r.get('phase') != 'flying':
+            print('STOP: phase', r, flush=True); break
+        json.dump(prog, open(PROG, 'w'))
+        if int(s['sim_time'] * 4) % 20 == 0:
+            print(f"t={s['sim_time']} seg={i} N={n} E={e} H={h} v={sp:.1f} clear={c:.1f}", flush=True)
+    json.dump(prog, open(PROG, 'w'))
+    print('paused', prog, flush=True)
+    return 'paused'
+
+if __name__ == '__main__':
+    print(main(float(sys.argv[1]) if len(sys.argv) > 1 else 500))

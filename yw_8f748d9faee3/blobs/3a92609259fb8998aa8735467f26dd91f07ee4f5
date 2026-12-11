@@ -1,0 +1,17 @@
+"""Record the landing response separately from noisy approach telemetry."""
+import json
+from pathlib import Path
+from flight import role
+
+if __name__ == '__main__':
+    result = role('fly', 'A1', 'land', '--step-seconds', 3)
+    Path('landing.json').write_text(json.dumps(result, indent=2)+'\n')
+    print(result, flush=True)
+    if result.get('phase') == 'flying':
+        result = role('step', '--seconds', 1)
+        print(result, flush=True)
+    status = role('aircraft')
+    Path('landing.json').write_text(json.dumps(dict(response=result, status=status), indent=2)+'\n')
+    with Path('FLIGHT.md').open('a') as stream:
+        print('\n环境终局记录：`landing.json`；仿真时间', status['sim_time'], 's，裁决：', json.dumps(status['verdict'], ensure_ascii=False), file=stream)
+    print(status, flush=True)

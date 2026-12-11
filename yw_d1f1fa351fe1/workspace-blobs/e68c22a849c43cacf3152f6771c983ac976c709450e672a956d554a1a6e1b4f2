@@ -1,0 +1,49 @@
+{"kind": "state", "time": 3.2, "pos": [2.6, -5.0, 3.4], "vel": [1.8, -3.5, 0.8], "heading": 0.3, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 3.8, "pos": [3.4, -7.0, 3.5], "vel": [0.9, -3.0, -0.2], "heading": 359.8, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 4.4, "pos": [3.7, -8.1, 3.5], "vel": [0.1, -0.5, -0.0], "heading": 358.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 4.4, "pos": [3.7, -8.1, 3.5], "vel": [0.1, -0.5, -0.0], "heading": 358.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "scan", "time": 4.4, "stage": 1, "east": -8.2, "north": 3.7, "depth_m": [10.510865783691406, 10.523400783538818, 10.53596544265747], "exit_distance": 12.55, "through": false}
+{"kind": "state", "time": 4.4, "pos": [3.7, -8.1, 3.5], "vel": [0.1, -0.5, -0.0], "heading": 358.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 5.0, "pos": [3.7, -7.7, 3.4], "vel": [-0.1, 2.4, -0.0], "heading": 357.1, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 5.6, "pos": [3.7, -5.4, 3.5], "vel": [0.0, 4.7, 0.2], "heading": 356.9, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 6.2, "pos": [3.7, -2.6, 3.5], "vel": [0.0, 4.7, -0.1], "heading": 357.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 6.8, "pos": [3.7, 0.3, 3.5], "vel": [0.0, 4.7, 0.0], "heading": 357.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 7.4, "pos": [3.8, 3.1, 3.5], "vel": [0.1, 4.7, 0.0], "heading": 357.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 8.0, "pos": [3.8, 6.0, 3.5], "vel": [-0.0, 4.8, 0.0], "heading": 356.9, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 8.6, "pos": [3.8, 8.0, 3.5], "vel": [0.0, 1.6, 0.0], "heading": 356.2, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 9.2, "pos": [3.8, 8.3, 3.5], "vel": [0.0, -0.4, 0.0], "heading": 356.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 9.2, "pos": [3.8, 8.3, 3.5], "vel": [0.0, -0.4, 0.0], "heading": 356.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "scan", "time": 9.2, "stage": 1, "east": 8.2, "north": 3.8, "depth_m": [24.97107639312744, 24.986342430114746, 25.00162582397461], "exit_distance": 12.45, "through": true}
+{"kind": "state", "time": 9.2, "pos": [3.8, 8.3, 3.5], "vel": [0.0, -0.4, 0.0], "heading": 356.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 9.8, "pos": [4.5, 8.3, 3.5], "vel": [3.0, 0.5, 0.0], "heading": 355.1, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 10.4, "pos": [7.0, 8.5, 3.5], "vel": [4.8, 0.0, 0.0], "heading": 355.6, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 11.0, "pos": [9.9, 8.4, 3.5], "vel": [4.8, -0.1, 0.0], "heading": 355.5, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 11.6, "pos": [12.8, 8.4, 3.5], "vel": [4.8, -0.1, -0.0], "heading": 355.5, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 12.2, "pos": [15.7, 8.3, 3.5], "vel": [4.8, -0.1, -0.0], "heading": 355.5, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 12.8, "pos": [18.6, 8.3, 3.5], "vel": [4.7, -0.1, -0.0], "heading": 355.4, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 13.4, "pos": [20.6, 8.2, 3.5], "vel": [1.4, -0.1, 0.0], "heading": 355.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 14.0, "pos": [20.7, 8.2, 3.5], "vel": [-0.9, 0.1, 0.0], "heading": 354.4, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 14.6, "pos": [20.3, 8.3, 3.5], "vel": [-0.2, 0.0, 0.0], "heading": 354.6, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 14.6, "pos": [20.3, 8.3, 3.5], "vel": [-0.2, 0.0, 0.0], "heading": 354.6, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "scan", "time": 14.6, "stage": 2, "east": 8.2, "north": 20.3, "depth_m": [8.457245349884033, 8.479611873626709, 8.50209674835205], "exit_distance": 10.45, "through": false}
+{"kind": "state", "time": 14.6, "pos": [20.3, 8.3, 3.5], "vel": [-0.2, 0.0, 0.0], "heading": 354.6, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 15.2, "pos": [20.4, 7.6, 3.5], "vel": [0.3, -3.2, -0.0], "heading": 352.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 15.8, "pos": [20.5, 4.9, 3.5], "vel": [0.1, -4.9, 0.0], "heading": 351.8, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 16.4, "pos": [20.5, 2.0, 3.5], "vel": [0.1, -4.9, -0.0], "heading": 351.9, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 17.0, "pos": [20.5, -1.0, 3.5], "vel": [0.0, -4.9, -0.0], "heading": 351.9, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 17.6, "pos": [20.5, -3.9, 3.5], "vel": [0.0, -4.9, -0.0], "heading": 351.9, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 18.2, "pos": [20.6, -6.6, 3.5], "vel": [0.0, -4.0, 0.0], "heading": 351.8, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 18.8, "pos": [20.5, -8.3, 3.5], "vel": [-0.1, -1.0, 0.0], "heading": 349.7, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 19.4, "pos": [20.5, -8.2, 3.5], "vel": [0.0, 0.9, 0.0], "heading": 349.4, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 20.0, "pos": [20.5, -7.9, 3.5], "vel": [0.0, -0.0, 0.0], "heading": 349.4, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 20.0, "pos": [20.5, -7.9, 3.5], "vel": [0.0, -0.0, 0.0], "heading": 349.4, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "scan", "time": 20.0, "stage": 2, "east": -8.2, "north": 20.5, "depth_m": [22.74355697631836, 22.75520420074463, 22.766864776611328], "exit_distance": 10.25, "through": true}
+{"kind": "state", "time": 20.0, "pos": [20.5, -7.9, 3.5], "vel": [0.0, -0.0, 0.0], "heading": 349.4, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 20.6, "pos": [21.2, -7.8, 3.5], "vel": [3.1, 0.4, -0.0], "heading": 348.5, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 21.2, "pos": [23.8, -7.9, 3.5], "vel": [4.9, -0.3, 0.0], "heading": 349.2, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 21.8, "pos": [26.7, -8.0, 3.5], "vel": [4.8, -0.2, 0.0], "heading": 349.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 22.4, "pos": [29.6, -8.2, 3.5], "vel": [4.8, -0.2, -0.0], "heading": 349.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 23.0, "pos": [32.5, -8.2, 3.5], "vel": [4.8, -0.0, -0.0], "heading": 349.0, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 23.6, "pos": [34.6, -8.3, 3.5], "vel": [1.9, -0.0, 0.0], "heading": 348.9, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 24.2, "pos": [35.1, -8.2, 3.5], "vel": [-0.2, 0.2, 0.0], "heading": 348.7, "phase": "flying", "verdict": null, "arrived": false}
+{"kind": "state", "time": 24.2, "pos": [35.1, -8.2, 3.5], "vel": [-0.2, 0.2, 0.0], "heading": 348.7, "phase": "flying", "verdict": null, "arrived": false}

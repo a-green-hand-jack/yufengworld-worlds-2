@@ -1,0 +1,3 @@
+import json,sys
+a=json.load(sys.stdin); x=a['aircraft'][0]
+print(a['sim_time'],a['verdict'],{k:x[k] for k in ['north','east','height','roll_deg','pitch_deg','heading_deg','state','velocity_north','velocity_east','velocity_up','battery_percent']}, x['command'])

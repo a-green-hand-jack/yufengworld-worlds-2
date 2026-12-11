@@ -1,0 +1,21 @@
+import json, numpy as np, sys
+f=json.load(open('/tmp/flight.json'))
+trunks=[o for o in f['obstacles'] if o['bottom']==0.0]
+def dist_rect(p,o):
+    n,e=p
+    dn=max(o['north'][0]-n,0,n-o['north'][1]); de=max(o['east'][0]-e,0,e-o['east'][1])
+    return np.hypot(dn,de)
+def check(wps):
+    worst=[]
+    for i in range(len(wps)-1):
+        a=np.array(wps[i]);b=np.array(wps[i+1])
+        L=np.linalg.norm(b-a); m=1e9; who=None
+        for t in np.linspace(0,1,int(L*4)+2):
+            p=a+(b-a)*t
+            for o in trunks:
+                d=dist_rect(p,o)
+                if d<m: m=d; who=(o['north'],o['east'])
+        hd=np.degrees(np.arctan2(*(b-a)[::-1]))
+        print(f"leg {i}: {wps[i]}->{wps[i+1]} len {L:.1f} hdg {hd:.1f} minclr {m:.2f} {who}")
+wps=json.loads(sys.argv[1])
+check(wps)

@@ -1,0 +1,179 @@
+"""Interactive flight tools: logger / look / scan / seg / map / st."""
+import sys, json, time, glob, os
+import numpy as np
+import api, mapping, vision, jpegdec
+
+LOGS = '/hutian/repo/logs'
+
+def ep_now():
+    return api.status()['episode']
+
+def logger(ep):
+    f = open(f'{LOGS}/ep{ep}_status.jsonl', 'a')
+    while True:
+        try:
+            st = api.status()
+        except Exception as e:
+            time.sleep(0.2); continue
+        st['wall'] = time.time()
+        f.write(json.dumps(st) + '\n'); f.flush()
+        if st.get('phase') != 'flying' or st.get('episode') != ep:
+            break
+        time.sleep(0.08)
+
+def pose_at(ep, t):
+    """pose nearest to sim time t from the logger tail."""
+    path = f'{LOGS}/ep{ep}_status.jsonl'
+    best = None
+    try:
+        with open(path, 'rb') as fh:
+            fh.seek(0, 2); size = fh.tell(); fh.seek(max(0, size - 200000))
+            lines = fh.read().decode('utf-8', 'replace').splitlines()[1:]
+        for l in lines[-60:]:
+            try: r = json.loads(l)
+            except ValueError: continue
+            if best is None or abs(r['sim_time'] - t) < abs(best['sim_time'] - t):
+                best = r
+    except OSError:
+        pass
+    if best is None or abs(best['sim_time'] - t) > 0.5:
+        best = api.status()
+    return best['aircraft'][0], best
+
+def capture(ep, tag=''):
+    raw, h = api.ask_raw('/member/camera/A1.depth')
+    ts = float(h.get('x-sim-time', 'nan'))
+    d = np.frombuffer(raw, dtype='<f4').reshape(int(h['x-depth-height']), int(h['x-depth-width']))
+    jraw, jh = api.ask_raw('/member/camera/A1.jpg')
+    a, st = pose_at(ep, ts)
+    name = f'{LOGS}/ep{ep}_f_{ts:07.2f}{tag}'
+    np.save(name + '.npy', d); open(name + '.jpg', 'wb').write(jraw)
+    json.dump({'ts': ts, 'jts': jh.get('x-sim-time'), 'pose': a, 'pose_t': st['sim_time']}, open(name + '.json', 'w'))
+    im = jpegdec.decode(jraw)
+    return im, d, a, ts, name
+
+def analyse(im, d, a, ts, name, quiet=False):
+    gp, gy = a.get('camera_pitch_deg', -10.0), a.get('camera_yaw_deg', 0.0)
+    out = {'ts': ts, 'pos': [a['north'], a['east'], a['height']], 'hdg': a['heading_deg'], 'gp': gp, 'gy': gy}
+    # obstacle points for the map
+    dd = np.where(d > 22, 0, d)
+    P, _ = mapping.project(dd, a, gp=gp, gy=gy, step=2)
+    P = P[(P[:, 2] > 0.7) & (P[:, 2] < 8.5)]
+    np.save(name + '_pts.npy', P.astype(np.float32))
+    m = vision.orange_mask(im)
+    vs, us = np.nonzero(m)
+    if len(us) >= 4:
+        zs = d[m]; zs = zs[zs > 0]
+        bb = [int(us.min()), int(us.max()), int(vs.min()), int(vs.max())]
+        out['orange'] = {'n_px': int(len(us)), 'bbox': bb, 'n_depth': int(len(zs))}
+        if len(zs) >= 3:
+            Z = float(np.median(zs)); out['orange']['z_med'] = round(Z, 1)
+            out['orange']['z_q'] = [round(float(np.percentile(zs, q)), 1) for q in (10, 90)]
+            # bbox corners + centre at depth Z
+            dz = np.zeros_like(d)
+            cu, cv = (bb[0] + bb[1]) // 2, (bb[2] + bb[3]) // 2
+            for (u, v) in ((bb[0], bb[2]), (bb[1], bb[2]), (bb[0], bb[3]), (bb[1], bb[3]), (cu, cv)):
+                dz[v, u] = Z
+            C, (cu_, cv_) = mapping.project(dz, a, gp=gp, gy=gy)
+            order = np.lexsort((cu_, cv_))
+            out['orange']['corners_NEH'] = C[order].round(1).tolist()
+            Po, _ = mapping.project(np.where(m, d, 0), a, gp=gp, gy=gy)
+            np.save(name + '_orange.npy', Po.astype(np.float32))
+            out['orange']['pts_med'] = np.median(Po, 0).round(1).tolist()
+            out['orange']['pts_lo'] = np.percentile(Po, 10, 0).round(1).tolist()
+            out['orange']['pts_hi'] = np.percentile(Po, 90, 0).round(1).tolist()
+        # bearing of blob centre (world), ignoring roll/pitch
+        cu = (bb[0] + bb[1]) / 2
+        out['orange']['bearing'] = round((a['heading_deg'] + gy + np.degrees(np.arctan((cu - 80) / 80))) % 360, 1)
+        if not quiet:
+            rows = []
+            for v in range(max(0, bb[2] - 1), min(90, bb[3] + 2)):
+                rows.append(''.join('#' if m[v, u] else '.' for u in range(max(0, bb[0] - 1), min(160, bb[1] + 2))))
+            out['mask'] = rows if len(rows) < 50 else rows[::2]
+    return out
+
+def show(out):
+    mask = out.pop('mask', None)
+    print(json.dumps(out))
+    if mask:
+        print('\n'.join(mask))
+
+def look(ep, gy=None, gp=None, quiet=False):
+    if gy is not None or gp is not None:
+        g = api.gimbal(pitch=gp, yaw=gy)
+        t_set = api.status()['sim_time']
+        for _ in range(30):
+            raw, h = api.ask_raw('/member/camera/A1.depth')
+            if float(h.get('x-sim-time', 0)) > t_set + 0.25: break
+            time.sleep(0.15)
+    im, d, a, ts, name = capture(ep)
+    out = analyse(im, d, a, ts, name, quiet)
+    show(out)
+    return out
+
+def scan(ep, yaws, gp=None):
+    for y in yaws:
+        look(ep, gy=y, gp=gp, quiet=True)
+
+def allpts(ep, hmin, hmax):
+    fs = glob.glob(f'{LOGS}/ep{ep}_f_*_pts.npy')
+    if not fs: return np.zeros((0, 3))
+    P = np.concatenate([np.load(f) for f in fs])
+    return P[(P[:, 2] > hmin) & (P[:, 2] < hmax)]
+
+def seg(ep, n2, e2, h, n1=None, e1=None, eps=(1, 2)):
+    a = api.status()['aircraft'][0]
+    if n1 is None: n1, e1 = a['north'], a['east']
+    out = {'from': [n1, e1], 'to': [n2, e2]}
+    for e_ in eps:
+        P = allpts(e_, h - 1.3, h + 1.3)
+        if len(P) == 0: continue
+        A = np.array([n1, e1]); B = np.array([n2, e2]); L = np.linalg.norm(B - A) + 1e-9; u = (B - A) / L
+        rel = P[:, :2] - A; along = rel @ u; lat = rel @ np.array([-u[1], u[0]])
+        s = (along > -1) & (along < L + 2) & (abs(lat) < 4)
+        if s.any():
+            # cluster by cell to ignore single noisy points
+            cells, cnt = np.unique(np.round(np.stack([along[s], lat[s]], 1)).astype(int), axis=0, return_counts=True)
+            cells = cells[cnt >= 4]
+            out[f'ep{e_}_near'] = sorted([[int(c[0]), int(c[1])] for c in cells], key=lambda c: abs(c[1]))[:8]
+        else:
+            out[f'ep{e_}_near'] = []
+    brg = np.degrees(np.arctan2(e2 - a['east'], n2 - a['north'])) % 360
+    out['bearing'] = round(float(brg), 1); out['dist'] = round(float(np.hypot(n2 - a['north'], e2 - a['east'])), 1)
+    out['lidar'] = [[o['bearing_deg'], o['distance'], o['rises_to']] for o in a['obstacles']
+                    if abs((o['bearing_deg'] - brg + 180) % 360 - 180) <= 45]
+    print(json.dumps(out))
+
+def amap(eps, n0, n1, e0, e1, hmin, hmax, cell=1.0):
+    P = np.concatenate([allpts(e_, hmin, hmax) for e_ in eps])
+    nn, ne = int((n1 - n0) / cell), int((e1 - e0) / cell)
+    g = np.zeros((nn, ne), int)
+    i = np.floor((P[:, 0] - n0) / cell).astype(int); j = np.floor((P[:, 1] - e0) / cell).astype(int)
+    ok = (i >= 0) & (i < nn) & (j >= 0) & (j < ne)
+    np.add.at(g, (i[ok], j[ok]), 1)
+    print(f'east {e0}..{e1} ->, north descending; cell {cell}')
+    for r in range(nn - 1, -1, -1):
+        print(f'{n0 + r * cell:6.1f} ' + ''.join('#' if c >= 12 else '+' if c >= 4 else '.' for c in g[r]))
+
+def st():
+    s = api.status(); a = s['aircraft'][0]
+    obs = ' '.join(f"{int(o['bearing_deg'])}:{o['distance']}/{o['rises_to']}" for o in a['obstacles'])
+    print(f"t={s['sim_time']} ep={s['episode']} {s['phase']} {a['state']} N={a['north']} E={a['east']} H={a['height']} "
+          f"v=({a['velocity_north']},{a['velocity_east']},{a['velocity_up']}) hdg={a['heading_deg']} r/p={a['roll_deg']}/{a['pitch_deg']} "
+          f"up={a['clearance_up_m']} dn={a['clearance_down_m']} cmd={a['command'] and (a['command']['action'], a['command']['status'])} goal_d={a['distance_to_goal']} batt={a['battery_percent']}\n  obs {obs}")
+
+if __name__ == '__main__':
+    c = sys.argv[1]; args = sys.argv[2:]
+    if c == 'logger': logger(int(args[0]))
+    elif c == 'st': st()
+    elif c == 'look':
+        ep = ep_now(); kw = {}
+        for x in args:
+            k, v = x.split('='); kw[k] = float(v)
+        look(ep, **kw); st()
+    elif c == 'scan':
+        ep = ep_now(); scan(ep, [float(x) for x in args[0].split(',')], gp=float(args[1]) if len(args) > 1 else None); st()
+    elif c == 'seg':
+        seg(ep_now(), float(args[0]), float(args[1]), float(args[2]))
+    elif c == 'map':
+        amap([int(x) for x in args[0].split(',')], *[float(x) for x in args[1:7]])

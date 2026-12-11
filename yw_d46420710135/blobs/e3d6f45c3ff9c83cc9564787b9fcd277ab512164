@@ -1,0 +1,6 @@
+# Episode 1 (record)
+- Route flown: (0,-78) -> N along E=-78 to N=119 (street dead-ends in a recess at N~125-139) -> E along N=119 to E=-20 (blocked at E~-8) -> N along E=-28 from 119 to 300 (boulevard opens at N>=284) -> tracked goal.
+- Goal motion fitted from telemetry (72 samples, residual ~0.01 m): N = 315 + 2.2 sin(2*pi*t/36), E = -27.616 + 0.3404 t + 3.589 cos(2*pi*t/36).
+- First landing attempt touched down ~0.5 m from goal at t~94.8 but my loop re-issued `land` every 0.3 s so the command never completed; re-took off and landed with a single `land`.
+- Environment events at sim_time 135.34: "A1 has landed at its goal"; "episode 1 ended (arrived)". distance_to_goal 0.3 m.
+- No overhead/underfoot structure (gate/skybridge) was sensed on that route: clearance_up always null, clearance_down == height, forward depth showed no span over the street.

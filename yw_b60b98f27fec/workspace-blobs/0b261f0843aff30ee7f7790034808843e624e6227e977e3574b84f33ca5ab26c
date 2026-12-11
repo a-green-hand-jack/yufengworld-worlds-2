@@ -1,0 +1,25 @@
+import air, json, time, sys
+log = open('/hutian/repo/logs/e1_log.jsonl', 'a')
+def st():
+    s = air.status(); log.write(json.dumps(s) + '\n'); return s
+print(air.cmd('goto', north=0.0, east=-66.0, height=19.0, speed=3.0))
+t0 = time.time()
+while time.time() - t0 < 12:
+    s = st()
+    print(s['sim_time'], s['north'], s['east'], s['height'], s['velocity_up'], s['clearance_up_m'], s['command']['status'])
+    if s['height'] > 18.3: break
+    time.sleep(0.4)
+i = 0
+for hd in (30, 0, 60, 90):
+    air.cmd('turn', heading_deg=hd, yaw_rate=90)
+    for _ in range(12):
+        s = st()
+        d = (s['heading_deg'] - hd + 180) % 360 - 180
+        if abs(d) < 3: break
+        time.sleep(0.25)
+    for p in (-15, -45):
+        air.gimbal(pitch=p, yaw=0)
+        time.sleep(0.9)
+        air.jpg(f'/hutian/repo/logs/e1_h{hd}_p{-p}.jpg')
+    s = st(); print('img', hd, s['sim_time'], s['north'], s['east'], s['height'], s['heading_deg'])
+print(json.dumps(s['obstacles']))

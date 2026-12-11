@@ -1,0 +1,287 @@
+"""Autonomous under-canopy pilot for A1: online occupancy mapping + A* replanning + pursuit."""
+import heapq, json, math, os, sys, time
+import numpy as np
+import air, mapper
+from mapper import Grid, RES, NN, NE, N0, E0
+
+GOAL = (285.0, 0.0)
+ALT = 3.5
+DT = 0.4
+VMAX = 5.0
+OUT = os.environ.get('PILOT_OUT', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'out'))
+os.makedirs(OUT, exist_ok=True)
+
+
+def dilate(m, eight):
+    o = m.copy()
+    o[1:] |= m[:-1]; o[:-1] |= m[1:]; o[:, 1:] |= m[:, :-1]; o[:, :-1] |= m[:, 1:]
+    if eight:
+        o[1:, 1:] |= m[:-1, :-1]; o[1:, :-1] |= m[:-1, 1:]; o[:-1, 1:] |= m[1:, :-1]; o[:-1, :-1] |= m[1:, 1:]
+    return o
+
+
+SOFT = {2: 30.0, 3: 10.0, 4: 4.0, 5: 2.0, 6: 1.0, 7: 0.5, 8: 0.25}
+
+
+def layers(grid):
+    """dist-in-cells layer (0 occupied .. 9 far) on the 0.5 m grid."""
+    occ = grid.lo > 0.5
+    d = np.full(occ.shape, 9, np.int8)
+    d[occ] = 0
+    cur = occ
+    for k in range(1, 9):
+        nxt = dilate(cur, eight=(k % 2 == 0))
+        d[nxt & ~cur] = k
+        cur = nxt
+    return d
+
+
+def plan_grids(grid, d):
+    cost = np.ones(d.shape, np.float32)
+    for k, c in SOFT.items():
+        cost[d == k] += c
+    cost[~grid.seen] += 0.4
+    blocked = d <= 1
+    b4 = blocked.reshape(NN // 2, 2, NE // 2, 2).sum(axis=(1, 3))
+    c4 = cost.reshape(NN // 2, 2, NE // 2, 2).mean(axis=(1, 3))
+    return c4, b4 >= 3
+
+
+def astar(cost, blocked, start, goal, w=1.4, max_exp=150000):
+    H, W = cost.shape
+    cl = cost.ravel().tolist(); bl = blocked.ravel().tolist()
+    s = start[0] * W + start[1]; g = goal[0] * W + goal[1]
+    gi, gj = goal
+    INF = float('inf')
+    dist = {s: 0.0}; par = {s: -1}
+    def h(i, j):
+        di = abs(i - gi); dj = abs(j - gj)
+        return w * (max(di, dj) + 0.4142 * min(di, dj))
+    pq = [(h(*start), 0.0, s)]
+    nb = [(-1, 0, 1.0), (1, 0, 1.0), (0, -1, 1.0), (0, 1, 1.0), (-1, -1, 1.4142), (-1, 1, 1.4142), (1, -1, 1.4142), (1, 1, 1.4142)]
+    exp = 0
+    best = (INF, s)
+    while pq:
+        f, gc, u = heapq.heappop(pq)
+        if gc > dist.get(u, INF):
+            continue
+        if u == g:
+            break
+        exp += 1
+        if exp > max_exp:
+            break
+        i, j = divmod(u, W)
+        hh = h(i, j)
+        if hh < best[0]:
+            best = (hh, u)
+        for di, dj, sc in nb:
+            ii = i + di; jj = j + dj
+            if ii < 0 or jj < 0 or ii >= H or jj >= W:
+                continue
+            v = ii * W + jj
+            if bl[v]:
+                continue
+            if di and dj and (bl[i * W + jj] or bl[ii * W + j]):
+                continue
+            ng = gc + sc * cl[v]
+            if ng < dist.get(v, INF):
+                dist[v] = ng; par[v] = u
+                heapq.heappush(pq, (ng + h(ii, jj), ng, v))
+    reached = g in par
+    u = g if reached else best[1]
+    path = []
+    while u != -1:
+        path.append(divmod(u, W)); u = par[u]
+    path.reverse()
+    return path, reached, exp
+
+
+def cell1(n, e):
+    return int((n - N0) / (2 * RES)), int((e - E0) / (2 * RES))
+
+
+def world1(i, j):
+    return N0 + (i + 0.5) * 2 * RES, E0 + (j + 0.5) * 2 * RES
+
+
+def free_dist(d, seen, n, e, bn, be, maxd=16.0):
+    """march along unit dir (bn,be) on 0.5 m grid until near-occupied or unseen."""
+    r = 0.5
+    while r < maxd:
+        i = int((n + bn * r - N0) / RES); j = int((e + be * r - E0) / RES)
+        if i < 0 or j < 0 or i >= NN or j >= NE:
+            break
+        if d[i, j] <= 2 or not seen[i, j]:
+            break
+        r += 0.4
+    return r
+
+
+def los(blocked, d, p, q):
+    L = math.hypot(q[0] - p[0], q[1] - p[1])
+    k = max(2, int(L / 0.4))
+    for t in range(1, k + 1):
+        n = p[0] + (q[0] - p[0]) * t / k; e = p[1] + (q[1] - p[1]) * t / k
+        i = int((n - N0) / RES); j = int((e - E0) / RES)
+        if d[i, j] <= 2:
+            return False
+    return True
+
+
+def sense(a):
+    sw = []
+    for gy in (-90, 0, 90):
+        air.gimbal(pitch=0, yaw=gy)
+        dep, _ = air.depth()
+        sw.append((dep.copy(), 0, gy))
+    return sw
+
+
+def sector_map(a):
+    return {int(round(o['bearing_deg'] / 30.0)) % 12: o['distance'] for o in a.get('obstacles', [])}
+
+
+def update_map(grid, a, sw):
+    agl = a['agl_m']
+    band = (max(0.9, agl - 1.3), min(7.8, agl + 1.3))
+    b, r, obs, cnt = mapper.polar_scan(sw, a, band, max_r=27.0)
+    sec = sector_map(a)
+    rf = np.full(len(b), 20.0)
+    for k, dist in sec.items():
+        m = (np.round(b / 30.0).astype(int) % 12) == k
+        rf[m] = np.minimum(rf[m], max(0.0, dist - 1.5))
+    grid.integrate_scan(a['north'], a['east'], b[obs], r[obs], rf[obs])
+
+
+def main(max_sim=1e9):
+    grid = Grid()
+    log = open(os.path.join(OUT, 'flight.jsonl'), 'a')
+    track = []
+    path_w = []
+    last_plan_t = -1e9
+    last_png = -1e9
+    prev_len = None
+    wall0 = time.time()
+    landing = False
+    while True:
+        s, a = air.status()
+        t = s['sim_time']
+        if s.get('verdict') or s.get('phase') != 'flying':
+            print('END', json.dumps(s)[:3000]); log.write(json.dumps({'end': s}) + '\n'); break
+        if t >= max_sim:
+            air.cmd('hover'); break
+        pn, pe = a['north'], a['east']
+        track.append((pn, pe))
+        dgoal = math.hypot(GOAL[0] - pn, GOAL[1] - pe)
+        if landing or a['state'] != 'flying':
+            r = air.step(0.5)
+            log.write(json.dumps({'t': t, 'landing': True, 'state': a['state'], 'agl': a['agl_m'], 'ev': r.get('events')}) + '\n')
+            continue
+        vn0, ve0 = a['velocity_north'], a['velocity_east']
+        sp0 = math.hypot(vn0, ve0)
+        if dgoal < 0.9 and sp0 < 0.8:
+            r = air.cmd('land', step_seconds=0.5)
+            landing = True
+            print('LAND at', t, pn, pe, r); continue
+        sw = sense(a)
+        update_map(grid, a, sw)
+        d = layers(grid)
+        ci = int((pn - N0) / RES); cj = int((pe - E0) / RES)
+        d_here = float(d[max(ci - 1, 0):ci + 2, max(cj - 1, 0):cj + 2].min()) * RES
+        # (re)plan
+        need = (t - last_plan_t >= 0.8) or not path_w
+        info = {}
+        if need:
+            cost, blocked = plan_grids(grid, d)
+            si, sj = cell1(pn, pe)
+            blocked[max(si - 1, 0):si + 2, max(sj - 1, 0):sj + 2] = False
+            gi, gj = cell1(*GOAL)
+            blocked[gi, gj] = False
+            tw = time.time()
+            p, reached, exp = astar(cost, blocked, (si, sj), (gi, gj))
+            path_w = [world1(i, j) for i, j in p]
+            if reached:
+                path_w.append(GOAL)
+            plen = sum(math.hypot(path_w[k + 1][0] - path_w[k][0], path_w[k + 1][1] - path_w[k][1]) for k in range(len(path_w) - 1))
+            info = {'plan': {'reached': reached, 'exp': exp, 'len': round(plen, 1), 'ms': int(1000 * (time.time() - tw))}}
+            if prev_len is not None and plen > prev_len + 25:
+                info['plan']['detour'] = True
+                print(f'[{t:.1f}] route jumped {prev_len:.0f} -> {plen:.0f} m (blocked ahead / dead end)')
+            prev_len = plen
+            last_plan_t = t
+        # pursuit target
+        k0 = int(np.argmin([(q[0] - pn) ** 2 + (q[1] - pe) ** 2 for q in path_w[:40]])) if path_w else 0
+        path_w = path_w[k0:]
+        L = 3.0 + 0.9 * sp0
+        tgt = path_w[-1] if path_w else (pn, pe)
+        acc = 0.0
+        for k in range(len(path_w) - 1):
+            acc += math.hypot(path_w[k + 1][0] - path_w[k][0], path_w[k + 1][1] - path_w[k][1])
+            if acc >= L:
+                tgt = path_w[k + 1]; break
+        kk = path_w.index(tgt) if tgt in path_w else 0
+        while kk > 1 and not los(None, d, (pn, pe), path_w[kk]):
+            kk -= 1
+        if path_w:
+            tgt = path_w[kk]
+        dn, de = tgt[0] - pn, tgt[1] - pe
+        dist = math.hypot(dn, de)
+        if dist < 1e-3:
+            bn, be = 0.0, 0.0
+        else:
+            bn, be = dn / dist, de / dist
+        fd = free_dist(d, grid.seen, pn, pe, bn, be)
+        v = min(VMAX, math.sqrt(2 * 1.2 * max(fd - 1.5, 0.15)), 1.0 + 1.6 * max(d_here - 1.0, 0.0))
+        v = max(v, 0.7)
+        if sp0 > 1.5 and (vn0 * bn + ve0 * be) < 0.5 * sp0:
+            v = min(v, 1.5)
+        if dgoal < 8.0:
+            v = min(v, 0.3 + 0.55 * dgoal)
+        if len(path_w) < 2:
+            v = min(v, 0.5 * dist)
+        vn, ve = bn * v, be * v
+        # reactive push from lidar sectors
+        sec = sector_map(a)
+        for k, dd in sec.items():
+            if dd < 2.2:
+                br = math.radians(k * 30.0)
+                un, ue = math.cos(br), math.sin(br)
+                toward = vn * un + ve * ue
+                if dd < 1.3 and toward > 0:
+                    vn -= toward * un; ve -= toward * ue
+                push = (2.2 - dd) * 1.2
+                vn -= push * un; ve -= push * ue
+        # heading: look along travel
+        hdg = a['heading_deg']
+        if dgoal > 4.0 and dist > 0.5:
+            want = math.degrees(math.atan2(be, bn))
+            err = (want - hdg + 180.0) % 360.0 - 180.0
+        else:
+            err = 0.0
+        yr = max(-50.0, min(50.0, 1.8 * err))
+        psi = math.radians(hdg + yr * DT * 0.5)
+        fwd = vn * math.cos(psi) + ve * math.sin(psi)
+        rgt = -vn * math.sin(psi) + ve * math.cos(psi)
+        up = max(-1.0, min(1.2, 1.3 * (ALT - a['agl_m'])))
+        r = air.cmd('stick', forward=round(fwd, 3), right=round(rgt, 3), up=round(up, 3), yaw_rate=round(yr, 2),
+                    seconds=1.2, step_seconds=DT)
+        rec = {'t': t, 'n': pn, 'e': pe, 'agl': a['agl_m'], 'hdg': hdg, 'sp': round(sp0, 2), 'v': round(v, 2),
+               'fd': round(fd, 1), 'dh': d_here, 'tgt': [round(tgt[0], 1), round(tgt[1], 1)], 'dgoal': round(dgoal, 1),
+               'dg_rep': a['distance_to_goal'], 'sec': sec, 'up': a.get('clearance_up_m'), 'batt': a['battery_percent'],
+               'wall': round(time.time() - wall0, 1)}
+        rec.update(info)
+        if r.get('events'):
+            rec['ev'] = r['events']; print('EVENT', r['events'])
+        log.write(json.dumps(rec) + '\n'); log.flush()
+        if t - last_png >= 10.0:
+            last_png = t
+            mapper.render(grid, os.path.join(OUT, 'map_latest.png'), pos=(pn, pe), track=track, plan=path_w,
+                          window=(-40, 330, -160, 160), scale=2)
+            print(f'[{t:.1f}] n={pn:.1f} e={pe:.1f} agl={a["agl_m"]:.1f} v={v:.1f} dgoal={dgoal:.1f} wall={time.time()-wall0:.0f}', flush=True)
+    mapper.render(grid, os.path.join(OUT, 'map_final.png'), pos=track[-1] if track else None, track=track, plan=path_w,
+                  window=(-40, 330, -160, 160), scale=2)
+    np.save(os.path.join(OUT, 'grid_lo.npy'), grid.lo)
+
+
+if __name__ == '__main__':
+    main(float(sys.argv[1]) if len(sys.argv) > 1 else 1e9)

@@ -1,0 +1,70 @@
+import json, subprocess, heapq, math, numpy as np
+def sh(*a):
+    return json.loads(subprocess.check_output(a))
+fl = sh('ht-role','flight')
+obs = [o for o in fl['obstacles'] if o['bottom']<1]
+res=0.5; N0,N1,E0,E1=-34,365,-112,112
+nx=int((N1-N0)/res); ny=int((E1-E0)/res)
+occ=np.zeros((nx,ny),bool)
+for o in obs:
+    i0=int((o['north'][0]-N0)/res); i1=int((o['north'][1]-N0)/res)+1
+    j0=int((o['east'][0]-E0)/res); j1=int((o['east'][1]-E0)/res)+1
+    occ[max(i0,0):i1,max(j0,0):j1]=True
+gi_,gj_=np.meshgrid(N0+(np.arange(nx)+.5)*res,E0+(np.arange(ny)+.5)*res,indexing='ij')
+dist=np.full((nx,ny),1e3)
+for o in obs:
+    dn=np.maximum(np.maximum(o['north'][0]-gi_,gi_-o['north'][1]),0)
+    de=np.maximum(np.maximum(o['east'][0]-gj_,gj_-o['east'][1]),0)
+    dist=np.minimum(dist,np.hypot(dn,de))
+np.save('/hutian/work/dist.npy',dist)
+def idx(p): return (int((p[0]-N0)/res),int((p[1]-E0)/res))
+def astar(s,g,minclr=2.2):
+    si,gi=idx(s),idx(g)
+    pq=[(0,si)]; cost={si:0}; prev={}
+    while pq:
+        _,c=heapq.heappop(pq)
+        if c==gi: break
+        for di in (-1,0,1):
+            for dj in (-1,0,1):
+                if di==0 and dj==0: continue
+                n=(c[0]+di,c[1]+dj)
+                if not(0<=n[0]<nx and 0<=n[1]<ny): continue
+                d=dist[n]
+                if d<minclr: continue
+                step=math.hypot(di,dj)*res*(1+ 6.0*max(0,5-d)/5)
+                nc=cost[c]+step
+                if nc<cost.get(n,1e9):
+                    cost[n]=nc; prev[n]=c
+                    heapq.heappush(pq,(nc+math.hypot(n[0]-gi[0],n[1]-gi[1])*res,n))
+    p=[gi]
+    while p[-1]!=si: p.append(prev[p[-1]])
+    p=p[::-1]
+    return [(N0+i*res,E0+j*res) for i,j in p]
+def gp(g,off):
+    h=math.radians(g['heading_deg']); return (g['position'][0]+off*math.cos(h), g['position'][1]+off*math.sin(h))
+G1,G2=fl['gates']
+wps=[(0,0),gp(G1,-7),tuple(G1['position'][:2]),gp(G1,7),gp(G2,-7),tuple(G2['position'][:2]),gp(G2,7),(330,0)]
+for w in wps: print(w, dist[idx(w)])
+path=[]
+for a,b in zip(wps[:-1],wps[1:]):
+    seg=astar(a,b); path+=seg if not path else seg[1:]
+# simplify: line-of-sight shortcut
+def los(a,b,clr=2.0):
+    n=int(math.hypot(b[0]-a[0],b[1]-a[1])/0.25)+1
+    for t in np.linspace(0,1,n):
+        p=(a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t)
+        if dist[idx(p)]<clr: return False
+    return True
+keep={idx(w) for w in wps}
+out=[path[0]]; i=0
+fixed=[path.index(min(path,key=lambda q:math.hypot(q[0]-w[0],q[1]-w[1]))) for w in wps]
+while i<len(path)-1:
+    j=len(path)-1
+    # don't skip over fixed waypoints
+    nxt=min([f for f in fixed if f>i]+[len(path)-1])
+    j=nxt
+    while j>i+1 and not los(path[i],path[j]): j-=1
+    out.append(path[j]); i=j
+print(len(path),len(out))
+json.dump(out,open('/hutian/work/path.json','w'))
+print(out)

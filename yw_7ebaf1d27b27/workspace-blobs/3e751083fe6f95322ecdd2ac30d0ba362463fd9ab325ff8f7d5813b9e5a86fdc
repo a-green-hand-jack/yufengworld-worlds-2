@@ -1,0 +1,33 @@
+import json,subprocess,time,sys,math
+LOG=open('/hutian/repo/tools/flight_log.jsonl','a')
+def st():
+    d=json.loads(subprocess.run(['ht-role','aircraft'],capture_output=True,text=True).stdout)
+    a=d['aircraft'][0]
+    rec={k:a.get(k) for k in ['mode','state','north','east','height','agl_m','heading_deg','airspeed_m_s','tilt_deg','velocity_north','velocity_east','velocity_up','distance_to_goal','stall_warning','command','roll_deg','pitch_deg','arrived']}
+    rec['t']=d['sim_time'];rec['verdict']=d.get('verdict');rec['phase']=d.get('phase')
+    rec['obs']=[(o['bearing_deg'],o['distance'],o['rises_to']) for o in a['obstacles']]
+    LOG.write(json.dumps(rec)+'\n');LOG.flush()
+    print(rec['t'],rec['mode'],rec['state'],'N%.1f E%.1f H%.1f hdg%.0f as%s tilt%s dg%.1f'%(rec['north'],rec['east'],rec['height'],rec['heading_deg'],rec['airspeed_m_s'],rec['tilt_deg'],rec['distance_to_goal']),(rec['command'] or {}).get('action'),(rec['command'] or {}).get('status'),'obs',[o for o in rec['obs'] if o[1]<50],flush=True)
+    return rec
+def fly(*args):
+    r=subprocess.run(['ht-role','fly','T1',*map(str,args)],capture_output=True,text=True)
+    print('CMD',args,r.stdout.strip()[:300],r.stderr.strip()[:300],flush=True)
+    LOG.write(json.dumps({'cmd':args,'out':r.stdout.strip()[:300]})+'\n');LOG.flush()
+H=32
+fly('transition','--to','fixed_wing')
+while True:
+    r=st()
+    if r['mode']=='fixed_wing': break
+    if r['verdict'] or r['mode']=='multicopter' and r['t']>80: sys.exit(1)
+fly('path','--point',95,-130,H,'--point',140,-128,H,'--point',175,-105,H,'--point',250,-25,H,'--speed',18)
+while True:
+    r=st()
+    if r['verdict']: sys.exit(1)
+    if r['north']>150 and r['distance_to_goal']<120: break
+fly('transition','--to','multicopter')
+while True:
+    r=st()
+    if r['verdict']: sys.exit(1)
+    if r['mode']=='multicopter': break
+fly('goto','--north',250,'--east',-25,'--height',H,'--speed',8)
+print('BACK IN MC',flush=True)

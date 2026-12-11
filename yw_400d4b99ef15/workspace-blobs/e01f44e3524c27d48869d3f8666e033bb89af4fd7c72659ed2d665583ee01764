@@ -1,0 +1,71 @@
+"""Locate the orange gate frame in world coordinates from one rgb+depth frame."""
+import sys, json
+import numpy as np
+sys.path.insert(0, '/hutian/repo/tools')
+import air, jpegdec, png
+
+
+def mask_of(rgb):
+    r, g, b = [rgb[..., k].astype(int) for k in range(3)]
+    return (r > 140) & (r - b > 70) & (r - g > 25) & (g - b > 15)
+
+
+def rays(a):
+    """Per-pixel direction (north, east, up) per unit of camera Z-depth."""
+    u, v = np.meshgrid(np.arange(160), np.arange(90))
+    f, r, d = np.ones((90, 160)), (u - 80.0) / 80.0, (v - 45.0) / 80.0
+    p, q = np.radians(a['camera_pitch_deg']), np.radians(a['camera_yaw_deg'])
+    f, d = f * np.cos(p) + d * np.sin(p), -f * np.sin(p) + d * np.cos(p)
+    f, r = f * np.cos(q) - r * np.sin(q), f * np.sin(q) + r * np.cos(q)
+    ro, pi, ya = np.radians(a['roll_deg']), np.radians(a['pitch_deg']), np.radians(a['heading_deg'])
+    r, d = r * np.cos(ro) - d * np.sin(ro), r * np.sin(ro) + d * np.cos(ro)
+    f, d = f * np.cos(pi) + d * np.sin(pi), -f * np.sin(pi) + d * np.cos(pi)
+    n, e = f * np.cos(ya) - r * np.sin(ya), f * np.sin(ya) + r * np.cos(ya)
+    return n, e, -d
+
+
+def frame():
+    s, a = air.a1()
+    raw, _ = air.ask_raw('/member/camera/A1.jpg')
+    rgb = jpegdec.decode(raw)
+    d, _ = air.depth()
+    return s, a, rgb, d
+
+
+def cloud(a, d, sel):
+    n, e, u = rays(a)
+    ok = sel & (d > 0.5)
+    return np.stack([a['north'] + n[ok] * d[ok], a['east'] + e[ok] * d[ok], a['height'] + u[ok] * d[ok]], axis=1)
+
+
+def locate(a, rgb, d):
+    m = mask_of(rgb)
+    pts = cloud(a, d, m)
+    if len(pts) < 8:
+        return {'px': int(m.sum()), 'n': len(pts)}
+    rng = np.hypot(pts[:, 0] - a['north'], pts[:, 1] - a['east'])
+    keep = np.abs(rng - np.median(rng)) < 5.0
+    pts = pts[keep]
+    c = pts[:, :2].mean(axis=0)
+    w, v = np.linalg.eigh(np.cov((pts[:, :2] - c).T))
+    ax = v[:, 1]
+    s = (pts[:, :2] - c) @ ax
+    lo, hi = np.percentile(s, [3, 97])
+    mid = c + ax * (lo + hi) / 2
+    nrm = np.array([-ax[1], ax[0]])
+    if nrm[0] < 0:
+        nrm = -nrm
+    ys, xs = np.nonzero(m)
+    return {'px': int(m.sum()), 'n': int(len(pts)), 'centre': [round(float(mid[0]), 2), round(float(mid[1]), 2)],
+            'width': round(float(hi - lo), 2), 'normal_bearing': round(float(np.degrees(np.arctan2(nrm[1], nrm[0]))), 1),
+            'zlo': round(float(np.percentile(pts[:, 2], 3)), 2), 'zhi': round(float(np.percentile(pts[:, 2], 97)), 2),
+            'range': round(float(np.median(rng)), 1), 'pix': [int(xs.min()), int(xs.max()), int(ys.min()), int(ys.max())]}
+
+
+if __name__ == '__main__':
+    s, a, rgb, d = frame()
+    if len(sys.argv) > 1:
+        png.write_png(f'/tmp/{sys.argv[1]}.png', rgb, 5)
+        np.save(f'/tmp/{sys.argv[1]}_d.npy', d)
+    print('pose', a['north'], a['east'], a['height'], a['heading_deg'], a['roll_deg'], a['pitch_deg'], 'up', a['clearance_up_m'])
+    print(json.dumps(locate(a, rgb, d)))

@@ -1,0 +1,33 @@
+"""Fly one goto leg in small lockstep steps, logging telemetry; stop early on events or near obstacles."""
+import sys, json, argparse, math
+sys.path.insert(0, '/hutian/repo/tools')
+import air
+
+p = argparse.ArgumentParser()
+p.add_argument('pts', type=float, nargs='+', help='N E H triples; several make a path')
+p.add_argument('--speed', type=float, default=4.0)
+p.add_argument('--max', type=float, default=20.0)
+p.add_argument('--dt', type=float, default=0.5)
+p.add_argument('--stop', type=float, default=2.5, help='hover if an obstacle is nearer than this')
+p.add_argument('--tol', type=float, default=0.8)
+p.add_argument('--log', default='/hutian/repo/flightlog/ep1.jsonl')
+a = p.parse_args()
+log = open(a.log, 'a')
+P = [a.pts[i:i + 3] for i in range(0, len(a.pts), 3)]
+a.n, a.e, a.h = P[-1]
+r = air.cmd('goto', north=a.n, east=a.e, height=a.h, speed=a.speed) if len(P) == 1 else air.cmd('path', points=P, speed=a.speed)
+print(r)
+t = 0.0
+while t < a.max:
+    r = air.step(a.dt); t += a.dt
+    s, x = air.a1()
+    log.write(json.dumps({'t': s['sim_time'], 'cmd': ['path', P, a.speed], **{k: x[k] for k in x if k not in ('goal', 'airframe')}}) + '\n')
+    near = min([o['distance'] for o in x['obstacles']] or [99])
+    print(f"t={s['sim_time']:.2f} N={x['north']:.2f} E={x['east']:.2f} H={x['height']:.2f} v=({x['velocity_north']:.2f},{x['velocity_east']:.2f},{x['velocity_up']:.2f}) rp=({x['roll_deg']:.1f},{x['pitch_deg']:.1f}) hdg={x['heading_deg']:.0f} up={x['clearance_up_m']} near={near} {x['command']['status'] if x['command'] else None} {[e['text'] for e in r['events']]}")
+    if s['phase'] != 'flying' or x['state'] != 'flying':
+        print('PHASE', s['phase'], x['state'], s.get('verdict')); break
+    if near < a.stop:
+        print('NEAR obstacle', [o for o in x['obstacles'] if o['distance'] < a.stop + 2]); air.cmd('hover'); break
+    if math.hypot(x['north'] - a.n, x['east'] - a.e) < a.tol and abs(x['height'] - a.h) < 0.6 and math.hypot(x['velocity_north'], x['velocity_east']) < 0.6:
+        break
+print(json.dumps(x['obstacles']))

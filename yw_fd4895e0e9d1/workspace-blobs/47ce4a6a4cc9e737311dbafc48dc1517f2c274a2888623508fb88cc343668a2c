@@ -1,0 +1,46 @@
+"""Depth scans -> world points -> 2D grid."""
+import numpy as np, math
+import api
+
+FX = FY = 160.0; CX, CY = 160.0, 90.0
+_u, _v = np.meshgrid(np.arange(320), np.arange(180))
+_X = (_u - CX) / FX; _Y = (_v - CY) / FY
+
+
+def scan_points(a, d, sub=2):
+    """World points (N, E, H) of a depth image taken with aircraft status a."""
+    p = math.radians(a['camera_pitch_deg']); az = math.radians(a['heading_deg'] + a['camera_yaw_deg'])
+    Z = d[::sub, ::sub]; x = _X[::sub, ::sub]; y = _Y[::sub, ::sub]
+    ok = Z > 0.3
+    Z = Z[ok]; x = x[ok]; y = y[ok]
+    fwd = Z * (math.cos(p) + y * math.sin(p))
+    down = Z * (-math.sin(p) + y * math.cos(p))
+    right = Z * x
+    n = a['north'] + fwd * math.cos(az) - right * math.sin(az)
+    e = a['east'] + fwd * math.sin(az) + right * math.cos(az)
+    h = a['height'] - down
+    return np.stack([n, e, h, Z], 1)
+
+
+def look(yaws=(-90, -45, 0, 45, 90), pitch=0.0):
+    out = []
+    for y in yaws:
+        api.gimbal(pitch=pitch, yaw=y)
+        s, a = api.status()
+        d, _ = api.depth()
+        out.append(scan_points(a, d))
+    api.gimbal(pitch=pitch, yaw=0)
+    return np.concatenate(out)
+
+
+def ascii_map(pts, n0, n1, e0, e1, res=2.0, hmin=1.0, hmax=9.0, zmax=45.0):
+    m = (pts[:, 2] > hmin) & (pts[:, 2] < hmax) & (pts[:, 3] < zmax)
+    P = pts[m]
+    ni = ((P[:, 0] - n0) / res).astype(int); ei = ((P[:, 1] - e0) / res).astype(int)
+    H, W = int((n1 - n0) / res), int((e1 - e0) / res)
+    ok = (ni >= 0) & (ni < H) & (ei >= 0) & (ei < W)
+    g = np.zeros((H, W), int); np.add.at(g, (ni[ok], ei[ok]), 1)
+    rows = []
+    for i in range(H - 1, -1, -1):
+        rows.append(f'{n0 + i * res:6.0f} ' + ''.join('#' if c > 8 else ('+' if c > 2 else '.') for c in g[i]))
+    return '\n'.join(rows)

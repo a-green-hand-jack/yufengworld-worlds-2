@@ -1,0 +1,89 @@
+"""Closed-loop helper: body-frame stick commands with active heading and height hold, with logging."""
+import sys, math, pickle, atexit
+sys.path.insert(0, '/hutian/repo/tools')
+import numpy as np
+import fl
+
+
+def wrap(d):
+    return (d + 180.0) % 360.0 - 180.0
+
+
+class Ended(Exception):
+    pass
+
+
+class Pilot:
+    def __init__(self, logpath, depth_every=0.8, verbose=1.0):
+        self.logpath = logpath
+        self.log = []
+        self.depth_every = depth_every
+        self.t_depth = -9
+        self.t_print = -9
+        self.verbose = verbose
+        self.last_depth = None
+        self.events = []
+        atexit.register(self.dump)
+        self.refresh()
+
+    def dump(self):
+        pickle.dump(self.log, open(self.logpath, 'wb'))
+
+    def refresh(self):
+        self.s, self.a = fl.status()
+        self.t = self.s['sim_time']
+        self.sec = {int(round(o['bearing_deg'])): o['distance'] for o in self.a['obstacles']}
+        self.top = {int(round(o['bearing_deg'])): o['rises_to'] for o in self.a['obstacles']}
+        return self.a
+
+    def sector(self, bearing, default=60.0):
+        return self.sec.get(int(round(bearing)) % 360, default)
+
+    def record(self, extra=None, force_depth=False):
+        rec = {'t': self.t, 'a': self.a}
+        if extra:
+            rec.update(extra)
+        if self.depth_every and (force_depth or self.t - self.t_depth >= self.depth_every - 0.01):
+            d = fl.depth()
+            self.last_depth = d
+            self.t_depth = self.t
+            rec['depth'] = d.astype(np.float16)
+        self.log.append(rec)
+        a = self.a
+        if self.verbose and self.t - self.t_print >= self.verbose - 0.01:
+            self.t_print = self.t
+            print('%.1f N%.1f E%.1f H%.1f hd%.0f v(%.1f,%.1f,%.1f) up %s dn %s | %s %s' % (
+                self.t, a['north'], a['east'], a['height'], a['heading_deg'], a['velocity_north'],
+                a['velocity_east'], a['velocity_up'], a['clearance_up_m'], a['clearance_down_m'],
+                ' '.join('%d:%.0f' % (b, self.sec[b]) for b in sorted(self.sec)), extra.get('note', '') if extra else ''),
+                flush=True)
+
+    def tick(self, vn, ve, h, hd, dt=0.2, note='', kyaw=2.0, extra=None):
+        a = self.a
+        psi = math.radians(a['heading_deg'])
+        yaw_rate = max(-60.0, min(60.0, kyaw * wrap(hd - a['heading_deg'])))
+        fwd = vn * math.cos(psi) + ve * math.sin(psi)
+        rgt = -vn * math.sin(psi) + ve * math.cos(psi)
+        up = max(-1.5, min(2.5, 1.0 * (h - a['height'])))
+        r = fl.cmd('stick', forward=fwd, right=rgt, up=up, yaw_rate=yaw_rate, seconds=1.0, step_seconds=dt)
+        ev = [e for e in r.get('events', []) if e.get('kind') != 'command']
+        self.refresh()
+        ex = {'cmd': (vn, ve, h, hd), 'note': note}
+        if extra:
+            ex.update(extra)
+        if ev:
+            ex['events'] = ev
+            self.events += ev
+            print('EVENTS', ev, flush=True)
+        self.record(ex)
+        if self.s['phase'] != 'flying':
+            raise Ended(str(ev))
+        return r
+
+    def takeoff(self, h):
+        fl.cmd('takeoff')
+        for i in range(40):
+            fl.step(0.5)
+            self.refresh(); self.record({'note': 'takeoff'})
+            if self.a['command'] is None or self.a['command']['status'] != 'running':
+                break

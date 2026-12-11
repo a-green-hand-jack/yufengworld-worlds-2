@@ -1,0 +1,18 @@
+"""Vertical profile of what blocks the corridor ahead: gate.py NAME E_LO E_HI [N_LO N_HI]"""
+import sys, numpy as np
+sys.path.insert(0, "tools")
+from depthmap import points
+name = sys.argv[1]; elo, ehi = float(sys.argv[2]), float(sys.argv[3])
+a, t, P, d = points(name)
+nlo, nhi = (float(sys.argv[4]), float(sys.argv[5])) if len(sys.argv) > 5 else (P[:, 0].min(), P[:, 0].max())
+print(f"{name} t={t} N={a['north']:.1f} E={a['east']:.1f} h={a['height']:.1f}")
+m = (P[:, 1] > elo) & (P[:, 1] < ehi) & (P[:, 0] > nlo) & (P[:, 0] < nhi)
+Q = P[m]
+ecols = np.arange(elo, ehi + 0.01, 2)
+print("h\\E   " + "".join(f"{int(c):>5d}" for c in ecols[:-1]) + "   (median N of points in cell)")
+for h in np.arange(20, 0, -1.0):
+    row = ""
+    for i in range(len(ecols) - 1):
+        c = Q[(Q[:, 2] >= h - 1) & (Q[:, 2] < h) & (Q[:, 1] >= ecols[i]) & (Q[:, 1] < ecols[i + 1])]
+        row += f"{int(np.median(c[:, 0])):>5d}" if len(c) > 8 else "    ."
+    print(f"{int(h-1):>2d}-{int(h):<2d} " + row)

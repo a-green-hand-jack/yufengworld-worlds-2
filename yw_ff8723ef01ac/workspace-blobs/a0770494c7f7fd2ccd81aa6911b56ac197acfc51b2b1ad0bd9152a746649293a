@@ -1,0 +1,66 @@
+"""Thin client for the airspace member routes (same calls as `ht-role`)."""
+import json
+import os
+import subprocess
+import urllib.request
+
+import numpy as np
+
+_URL = None
+
+
+def url():
+    global _URL
+    if _URL is None:
+        _URL = os.environ.get('AIRSPACE_URL') or subprocess.check_output(
+            ['ht-resource', 'url', 'airspace'], text=True).strip()
+    return _URL
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def ask_raw(path, body=None):
+    req = urllib.request.Request(
+        url().rstrip('/') + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''),
+                 'Content-Type': 'application/json'})
+    with _OPENER.open(req, timeout=60) as answer:
+        return answer.read(), {k.lower(): v for k, v in answer.headers.items()}
+
+
+def ask(path, body=None):
+    return json.loads(ask_raw(path, body)[0])
+
+
+def status(name='A1'):
+    found = ask('/member/status')
+    for row in found['aircraft']:
+        if row['aircraft'] == name:
+            return found, row
+    raise KeyError(name)
+
+
+def command(name, action, **kw):
+    body = {'aircraft': name, 'action': action}
+    body.update({k: v for k, v in kw.items() if v is not None})
+    return ask('/member/command', body)
+
+
+def step(seconds):
+    return ask('/member/step', {'seconds': seconds})
+
+
+def gimbal(name, pitch=None, yaw=None):
+    body = {'aircraft': name}
+    if pitch is not None:
+        body['pitch_deg'] = pitch
+    if yaw is not None:
+        body['yaw_deg'] = yaw
+    return ask('/member/gimbal', body)
+
+
+def depth(name='A1'):
+    raw, headers = ask_raw(f'/member/camera/{name}.depth')
+    w, h = int(headers['x-depth-width']), int(headers['x-depth-height'])
+    return np.frombuffer(raw, dtype='<f4').reshape(h, w), float(headers.get('x-sim-time', 'nan'))

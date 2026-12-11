@@ -1,0 +1,22 @@
+import api, tools, time, sys, json
+n, e, h, spd = [float(x) for x in sys.argv[1:5]]
+yaws = [float(x) for x in sys.argv[5].split(',')] if len(sys.argv) > 5 else [0.0]
+ep = tools.ep_now()
+print(api.cmd('goto', north=n, east=e, height=h, speed=spd))
+k = 0; found = 0
+while True:
+    a, st = api.a1()
+    if st['phase'] != 'flying': print('PHASE', st['phase']); break
+    if a['command']['status'] == 'done': break
+    # safety: stop if lidar shows something close in the direction of travel
+    import math
+    brg = math.degrees(math.atan2(a['velocity_east'], a['velocity_north'])) % 360
+    spdn = math.hypot(a['velocity_east'], a['velocity_north'])
+    close = [o for o in a['obstacles'] if abs((o['bearing_deg'] - brg + 180) % 360 - 180) <= 15 and o['distance'] < 2.0 + 1.5 * spdn]
+    if close and spdn > 1.0:
+        print('BRAKE for', close); api.cmd('hover'); break
+    o = tools.look(ep, gy=yaws[k % len(yaws)], quiet=True); k += 1
+    if 'orange' in o and o['orange']['n_px'] >= 25:
+        found += 1
+        if found >= 2: print('FOUND'); api.cmd('hover'); break
+tools.st()

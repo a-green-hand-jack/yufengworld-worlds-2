@@ -1,0 +1,82 @@
+"""Thin client for the airspace gateway (same routes as ht-role)."""
+import http.client
+import json
+import os
+import time
+import subprocess
+import urllib.request
+import urllib.error
+
+import numpy as np
+
+_URL = None
+
+
+def base():
+    global _URL
+    if _URL is None:
+        _URL = os.environ.get('AIRSPACE_URL') or subprocess.check_output(
+            ['ht-resource', 'url', 'airspace'], text=True).strip()
+    return _URL.rstrip('/')
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def ask_raw(path, body=None, timeout=120):
+    req = urllib.request.Request(
+        base() + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''),
+                 'Content-Type': 'application/json'})
+    last = None
+    for attempt in range(6):
+        try:
+            with _OPENER.open(req, timeout=timeout) as ans:
+                return ans.read(), {k.lower(): v for k, v in ans.headers.items()}
+        except urllib.error.HTTPError as err:
+            said = err.read().decode('utf-8', 'replace')[:400]
+            if err.code < 500:
+                raise RuntimeError(f'airspace {err.code}: {said}') from None
+            last = RuntimeError(f'airspace {err.code}: {said}')
+        except (OSError, http.client.HTTPException) as err:
+            last = err
+        print(f'retry {attempt + 1} {path}: {last!r}', flush=True)
+        time.sleep(0.5 * (attempt + 1))
+    raise last
+
+
+def ask(path, body=None):
+    return json.loads(ask_raw(path, body)[0])
+
+
+def status(name='A1'):
+    found = ask('/member/status')
+    for row in found['aircraft']:
+        if row['aircraft'] == name:
+            return row, found
+    raise RuntimeError('no aircraft ' + name)
+
+
+def step(seconds):
+    return ask('/member/step', {'seconds': seconds})
+
+
+def command(name, action, **kw):
+    body = {'aircraft': name, 'action': action}
+    body.update({k: v for k, v in kw.items() if v is not None})
+    return ask('/member/command', body)
+
+
+def gimbal(name, pitch=None, yaw=None):
+    body = {'aircraft': name}
+    if pitch is not None:
+        body['pitch_deg'] = pitch
+    if yaw is not None:
+        body['yaw_deg'] = yaw
+    return ask('/member/gimbal', body)
+
+
+def depth(name='A1'):
+    raw, h = ask_raw(f'/member/camera/{name}.depth')
+    w, ht = int(h.get('x-depth-width', 0)), int(h.get('x-depth-height', 0))
+    return np.frombuffer(raw, dtype='<f4').reshape(ht, w), float(h.get('x-sim-time', 'nan'))

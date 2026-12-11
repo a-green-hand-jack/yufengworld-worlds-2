@@ -1,0 +1,26 @@
+import numpy as np, json, subprocess, sys
+def rays(pose, yaw_c, pitch_c, d):
+    n,e,h,hd,p,ro=pose
+    hd,p,ro,ps,th=[np.radians(x) for x in (hd,p,ro,yaw_c,pitch_c)]
+    f0=np.array([np.cos(hd),np.sin(hd),0]); r0=np.array([-np.sin(hd),np.cos(hd),0]); u0=np.array([0,0,1.])
+    f1=np.cos(p)*f0+np.sin(p)*u0; u1=-np.sin(p)*f0+np.cos(p)*u0
+    r2=np.cos(ro)*r0-np.sin(ro)*u1; u2=np.sin(ro)*r0+np.cos(ro)*u1
+    cf0=np.cos(ps)*f1+np.sin(ps)*r2; cr=-np.sin(ps)*f1+np.cos(ps)*r2
+    cf=np.cos(th)*cf0+np.sin(th)*u2; cu=-np.sin(th)*cf0+np.cos(th)*u2
+    v,u=np.mgrid[0:180,0:320]
+    Z=d; X=(u-160)/160*Z; Y=-(v-90)/160*Z
+    ok=(Z>0)&(Z<48)
+    P=np.array([n,e,h])+Z[ok][:,None]*cf+X[ok][:,None]*cr+Y[ok][:,None]*cu
+    return P
+def show(P,n0,n1,e0,e1,hlo,hhi,me=None,res=1.0,thr=4):
+    m=(P[:,2]>hlo)&(P[:,2]<hhi)
+    H,_,_=np.histogram2d(P[m,0],P[m,1],bins=[np.arange(n0,n1+res,res),np.arange(e0,e1+res,res)])
+    print(f'layer {hlo}-{hhi} m; cols E {e0}..{e1}, rows N top={n1}')
+    print('     '+''.join(str(abs(int(e))//10%10) if int(e)%10==0 else ' ' for e in np.arange(e0,e1,res)))
+    for i in range(H.shape[0]-1,-1,-1):
+        row=''
+        for j in range(H.shape[1]):
+            c='#' if H[i,j]>=thr*4 else ('+' if H[i,j]>=thr else '.')
+            if me is not None and int((me[0]-n0)//res)==i and int((me[1]-e0)//res)==j: c='A'
+            row+=c
+        print('%4d '%(n0+i*res)+row)

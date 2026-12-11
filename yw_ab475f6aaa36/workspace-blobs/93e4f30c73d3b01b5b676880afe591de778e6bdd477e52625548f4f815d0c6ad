@@ -1,0 +1,124 @@
+import argparse
+import heapq
+import itertools
+import json
+import math
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+
+CACHE = Path('/tmp/a1-flight')
+CELL = 0.5
+MOVES = tuple(move for move in itertools.product((-1, 0, 1), repeat=2) if any(move))
+
+
+def role(*arguments):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, arguments)]))
+
+
+def grid(points):
+    return np.rint(points / CELL).astype(int)
+
+
+def scan(aircraft, position, hits, free, step):
+    for yaw in (-80, 80, 0):
+        stem = CACHE / f'frame-{step}-{yaw}'
+        role('camera', 'A1', '--pitch', 0, '--yaw', yaw, '--depth', CACHE / 'depth.npy', '--output', stem.with_suffix('.jpg'))
+        image = np.load(CACHE / 'depth.npy')
+        columns = np.arange(4, image.shape[1]-4, 4)
+        bands = np.median(image[112:180:2, columns].reshape(2, 17, -1), axis=1)
+        ranges = bands.mean(axis=0)
+        valid = (ranges > 0.3) & (ranges < 36) & (np.abs(bands[1] - bands[0]) < 0.07*ranges + 0.15)
+        ranges = ranges[valid]
+        lateral = ranges*(columns[valid]-320)/320
+        bearing = math.radians(aircraft['heading_deg']+yaw)
+        forward = np.array([math.cos(bearing), math.sin(bearing)])
+        right = np.array([-forward[1], forward[0]])
+        heading = math.radians(aircraft['heading_deg'])
+        origin = position + 0.25*np.array([math.cos(heading), math.sin(heading)])
+        rays = ranges[:, None]*forward + lateral[:, None]*right
+        hits.update(map(tuple, grid(origin+rays)))
+        for fraction in np.arange(0.0, 0.99, 0.012):
+            free.update(map(tuple, grid(origin+fraction*rays)))
+
+
+def route(position, goal, hits, free):
+    start = tuple(grid(position))
+    end = tuple(grid(goal))
+    margin = 40
+    low = np.minimum(start,end) - margin
+    high = np.maximum(start,end) + margin
+    clearance = np.full(high-low+1, 5.0)
+    points = np.array(list(hits), dtype=int).reshape(-1, 2) - low
+    for offset in itertools.product(range(-10,11), repeat=2):
+        radius = math.hypot(*offset)*CELL
+        if radius >= 5:
+            continue
+        indices = points + offset
+        indices = indices[np.all((indices >= 0) & (indices < clearance.shape), axis=1)].T
+        index = tuple(indices)
+        clearance[index] = np.minimum(clearance[index], radius)
+    queue = [(0, 0, start)]
+    costs = {start: 0}
+    parent = {}
+    while queue:
+        _, cost, node = heapq.heappop(queue)
+        if cost != costs[node]:
+            continue
+        if node == end:
+            path = [node]
+            while path[-1] != start:
+                path.append(parent[path[-1]])
+            return np.array(path[::-1])*CELL
+        for delta in MOVES:
+            neighbor = (node[0]+delta[0], node[1]+delta[1])
+            row, col = neighbor[0]-low[0], neighbor[1]-low[1]
+            if not (0 <= row < clearance.shape[0] and 0 <= col < clearance.shape[1]):
+                continue
+            distance = clearance[row,col]
+            if distance < 2.4:
+                continue
+            increment = math.hypot(*delta)*(1 + 0.32*max(0, 4.6-distance)**2 + 0.6*(neighbor not in free))
+            total = cost + increment
+            if total < costs.get(neighbor, math.inf):
+                parent[neighbor] = node
+                costs[neighbor] = total
+                heapq.heappush(queue, (total + math.dist(neighbor,end), total, neighbor))
+    raise RuntimeError('No route with required clearance; hold flight clock.')
+
+
+def main(cycles):
+    CACHE.mkdir(exist_ok=True)
+    history = CACHE / 'map.npz'
+    hits, free = set(), set()
+    if history.exists():
+        stored = np.load(history)
+        hits.update(map(tuple,stored['hits']))
+        free.update(map(tuple,stored['free']))
+    for _ in range(cycles):
+        state = role('aircraft')
+        aircraft = state['aircraft'][0]
+        position = np.array([aircraft['north'], aircraft['east']])
+        goal = np.array(aircraft['goal'])
+        if np.linalg.norm(position-goal) < 0.9:
+            print('Approach complete:', state['sim_time'], position, flush=True)
+            return
+        nearest = min((item['distance'] for item in aircraft['obstacles']), default=math.inf)
+        if nearest < 2.4 or not 3 < aircraft['height'] < 8:
+            raise RuntimeError(f'Clearance/height hold: {nearest}, {aircraft["height"]}')
+        scan(aircraft, position, hits, free, state['step'])
+        np.savez(history, hits=np.array(list(hits)), free=np.array(list(free)))
+        path = route(position, goal, hits, free)
+        lengths = np.cumsum(np.linalg.norm(np.diff(path,axis=0),axis=1))
+        target = path[min(len(path)-1, np.searchsorted(lengths, 3.2)+1)]
+        speed = 2.1 if nearest > 3.5 else 1.4
+        print(f't={state["sim_time"]} pos={position} nearest={nearest} target={target}', flush=True)
+        print(role('fly','A1','goto','--north',target[0],'--east',target[1],'--height',5,'--speed',speed,'--step-seconds',1.45),flush=True)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('cycles', type=int)
+    main(parser.parse_args().cycles)

@@ -1,0 +1,43 @@
+"""Capture depth from each aircraft (gimbal levelled against body pitch) and print
+a top-down grid of what lies in a height band around the aircraft's layer."""
+import sys, json, subprocess, numpy as np
+sys.path.insert(0, "/hutian/repo/tools")
+from depthmap import project
+
+LAYER = {"A2": 12.0, "H2": 15.0}
+
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True).stdout
+
+def main(names, yaw=0.0, band=2.5, pitch=None):
+    st = json.loads(sh("ht-role", "aircraft"))
+    print("t", st["sim_time"])
+    for a in st["aircraft"]:
+        nm = a["aircraft"]
+        if nm not in names: continue
+        gp = float(np.clip(-a["pitch_deg"], -90, 20)) if pitch is None else pitch
+        f = f"/tmp/cam/{nm}.npy"
+        sh("ht-role", "camera", nm, "--pitch", f"{gp:.1f}", "--yaw", f"{yaw:.1f}", "--output", f"/tmp/cam/{nm}.jpg", "--depth", f)
+        d = np.load(f)
+        n, e, h = project(d, a["north"], a["east"], a["height"], a["heading_deg"], a["pitch_deg"] + gp, yaw)
+        lay = LAYER[nm]
+        print(f"{nm} at N{a['north']:.1f} E{a['east']:.1f} H{a['height']:.1f} pitch{a['pitch_deg']:.0f} gimbal{gp:.0f} valid{len(n)} band H{lay-band:.0f}..{lay+band:.0f} and own height")
+        for label, lo, hi in (("layer", lay - band, lay + band), ("own", a["height"] - 1.5, a["height"] + 1.5), ("any>1.5", 1.5, 99)):
+            m = (h > lo) & (h < hi)
+            if m.sum() == 0:
+                print("  ", label, "nothing"); continue
+            eb = np.round(e[m] / 2) * 2; nb = np.round(n[m] / 5) * 5
+            es = np.arange(eb.min(), eb.max() + 1, 2); ns = np.arange(nb.max(), nb.min() - 1, -5)
+            print("  ", label, "east:", " ".join(f"{int(x):4d}" for x in es))
+            for nn in ns:
+                row = []
+                for ee in es:
+                    k = (eb == ee) & (nb == nn)
+                    row.append(f"{h[m][k].max():4.0f}" if k.sum() > 2 else "   .")
+                print(f"   N{int(nn):4d}      " + " ".join(row))
+
+if __name__ == "__main__":
+    import argparse
+    p = argparse.ArgumentParser(); p.add_argument("names", nargs="*", default=["A2", "H2"])
+    p.add_argument("--yaw", type=float, default=0.0); p.add_argument("--pitch", type=float, default=None)
+    a = p.parse_args(); main(a.names or ["A2", "H2"], a.yaw, pitch=a.pitch)

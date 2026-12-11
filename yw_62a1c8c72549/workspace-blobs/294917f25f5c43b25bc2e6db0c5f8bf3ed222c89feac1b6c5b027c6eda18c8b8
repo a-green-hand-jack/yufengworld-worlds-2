@@ -1,0 +1,26 @@
+import json,subprocess,sys,numpy as np
+def sh(c): return subprocess.run(c,shell=True,capture_output=True,text=True).stdout
+s=json.loads(sh('ht-role aircraft')); sh('ht-role camera R1 --output /tmp/c.jpg --depth /tmp/d.npy')
+a=s['aircraft'][0]
+print('t',s['sim_time'],'N %.1f E %.1f H %.1f hdg %.0f v %.1f %.1f %.1f'%(a['north'],a['east'],a['height'],a['heading_deg'],a['velocity_north'],a['velocity_east'],a['velocity_up']),a['state'],a['roll_deg'],a['pitch_deg'],s['verdict'])
+d=np.load('/tmp/d.npy'); k=int(sys.argv[1]) if len(sys.argv)>1 else 16
+big=np.where(d>0,d,99)
+def sh2(dx,dy): return np.roll(big,(dy,dx),(0,1))
+hz=(sh2(k,0)-d>1.5)&(sh2(-k,0)-d>1.5); vt=(sh2(0,k)-d>1.5)&(sh2(0,-k)-d>1.5)
+m=(hz|vt)&(d>0.3); m[:k]=0;m[-k:]=0;m[:,:k]=0;m[:,-k:]=0
+ys,xs=np.nonzero(m); z=d[m]
+print('orange px',len(z))
+if len(z)<20: sys.exit()
+p=np.radians(a['camera_pitch_deg']); h=np.radians(a['heading_deg']+a['camera_yaw_deg'])
+r=(xs-320)/320*z; u=(180-ys)/320*z
+f=z*np.cos(p)-u*np.sin(p); up=z*np.sin(p)+u*np.cos(p)
+n=a['north']+f*np.cos(h)-r*np.sin(h); e=a['east']+f*np.sin(h)+r*np.cos(h); ht=a['height']+up
+o=np.argsort(z); z=z[o];n=n[o];e=e[o];ht=ht[o]
+i=0
+while i<len(z):
+    j=np.searchsorted(z,z[i]+3.5); 
+    if j-i>30:
+        nn,ee,hh=n[i:j],e[i:j],ht[i:j]
+        c=np.cov(np.vstack([nn,ee])); w,v=np.linalg.eigh(c); ax=v[:,1]
+        print('gate depth %.1f-%.1f px %d | N %.1f..%.1f E %.1f..%.1f H %.1f..%.1f | ctr N %.1f E %.1f H %.1f | plane dir brg %.0f'%(z[i],z[j-1],j-i,nn.min(),nn.max(),ee.min(),ee.max(),hh.min(),hh.max(),(np.percentile(nn,2)+np.percentile(nn,98))/2,(np.percentile(ee,2)+np.percentile(ee,98))/2,(np.percentile(hh,2)+np.percentile(hh,98))/2,np.degrees(np.arctan2(ax[1],ax[0]))%180))
+    i=j

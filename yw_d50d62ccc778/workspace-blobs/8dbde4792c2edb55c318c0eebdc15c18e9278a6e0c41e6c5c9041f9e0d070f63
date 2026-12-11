@@ -1,0 +1,111 @@
+import argparse
+import csv
+import json
+import math
+from pathlib import Path
+import subprocess
+import tempfile
+
+import numpy as np
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)], text=True))
+
+
+def openings(boxes):
+    left, right = sorted((box for box in boxes if box['north'][1] - box['north'][0] > 20), key=lambda box: box['east'][0])
+    planes = {}
+    for box in boxes:
+        if box not in (left, right):
+            planes.setdefault(tuple(box['north']), []).append(box['east'])
+    result = []
+    for (front, back), spans in sorted(planes.items()):
+        edges = [left['east'][1], *np.ravel(sorted(spans)), right['east'][0]]
+        low, high = max(zip(edges[::2], edges[1::2]), key=lambda pair: pair[1] - pair[0])
+        result.append((front, back, low, high))
+    return result
+
+
+def observe(state, gate):
+    front, _, low, high = gate
+    middle = (low + high) / 2
+    yaw = math.degrees(math.atan2(middle - state['east'], front - state['north'])) - state['heading_deg']
+    yaw = float(np.clip((yaw + 180) % 360 - 180, -90, 90))
+    with tempfile.TemporaryDirectory() as temp:
+        path = Path(temp) / 'depth.npy'
+        role('camera', 'A1', '--pitch', 0, '--yaw', yaw, '--depth', path)
+        depth = np.median(np.load(path)[178:183], axis=0)
+    angle = math.radians(state['heading_deg'] + yaw)
+    forward = math.cos(angle) - (np.arange(640) - 320) / 320 * math.sin(angle)
+    right = math.sin(angle) + (np.arange(640) - 320) / 320 * math.cos(angle)
+    heading = math.radians(state['heading_deg'])
+    ray_depth = (front - state['north'] - .25 * math.cos(heading)) / np.maximum(forward, .01)
+    east = state['east'] + .25 * math.sin(heading) + ray_depth * right
+    clear = (forward > .1) & (depth > ray_depth + .65) & (east > low-.8) & (east < high+.8)
+    sample = east[clear]
+    if len(sample) > 12:
+        bounds = np.quantile(sample, [.02, .98])
+        correction = float(np.clip(np.mean(bounds) - middle, -.25, .25))
+        print('depth', front, 'east interval', bounds.round(2), 'center correction', round(correction, 2), flush=True)
+        return middle + correction
+    print('depth inconclusive at', front, flush=True)
+    return middle
+
+
+def run(first, last):
+    flight = role('flight')
+    gates = openings(flight['obstacles'])
+    goal = flight['your_aircraft']['A1']['goal']
+    drift = np.zeros(2)
+    previous = None
+    interval = .30
+    with open('telemetry.csv', 'a', buffering=1) as output:
+        writer = csv.writer(output)
+        if output.tell() == 0:
+            writer.writerow(['time_s', 'stage', 'north_m', 'east_m', 'height_m', 'v_n', 'v_e', 'v_up', 'nearest_obstacle_m'])
+        for index in range(first, last + 1):
+            state = role('aircraft')['aircraft'][0]
+            if index < len(gates):
+                front, back, low, high = gates[index]
+                center = observe(state, gates[index])
+                targets = [(front - 1.6, center), (back + 1.6, center)]
+            else:
+                targets = [goal]
+            for target_index, target in enumerate(targets):
+                for _ in range(100):
+                    frame = role('aircraft')
+                    state = frame['aircraft'][0]
+                    position = np.array([state['north'], state['east']])
+                    speed = np.array([state['velocity_north'], state['velocity_east']])
+                    error = target - position
+                    distance = np.linalg.norm(error)
+                    nearest = min((obj['distance'] for obj in state['obstacles']), default=100.)
+                    writer.writerow([frame['sim_time'], f'{index+1}.{target_index+1}', *position, state['height'], *speed, state['velocity_up'], nearest])
+                    if frame['phase'] != 'flying' or state['state'] != 'flying' or frame['sim_time'] >= 61 or nearest < .85:
+                        raise RuntimeError((frame['phase'], frame['sim_time'], state))
+                    if index == len(gates):
+                        reached = distance <= .30 and np.linalg.norm(speed) <= .23
+                    else:
+                        reached = distance <= .55 and (target_index == 1 or abs(speed[1]) < 1.1)
+                    if reached:
+                        print('reached', target, frame['sim_time'], position, speed, flush=True)
+                        break
+                    desired = error * min(1.65, 3.15 / max(distance, .01))
+                    if previous is not None:
+                        drift = np.clip(.94 * drift + .06 * (speed - previous), -.65, .65)
+                    correction = .30 * (desired - speed) - .58 * drift
+                    command = desired + np.clip(correction, -.7, .7)
+                    previous = command
+                    up = float(np.clip(1.4 * (3 - state['height']) - .3 * state['velocity_up'], -1., 1.))
+                    role('fly', 'A1', 'velocity', '--north', round(command[0], 3), '--east', round(command[1], 3), '--up', round(up, 3), '--seconds', .6, '--step-seconds', interval)
+                else:
+                    raise RuntimeError('target did not converge')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('first', type=int)
+    parser.add_argument('last', type=int)
+    args = parser.parse_args()
+    run(args.first, args.last)

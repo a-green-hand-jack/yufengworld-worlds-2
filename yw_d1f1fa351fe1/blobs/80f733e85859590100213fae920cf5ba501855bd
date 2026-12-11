@@ -1,0 +1,8 @@
+#!/bin/sh
+set -eu
+mkdir -p record
+ht-role flight > record/config.json
+ht-role fly A1 takeoff --height 3.2 --step-seconds 1.5
+ht-role fly A1 velocity --north 1.9 --east -3.4 --up 0.8 --seconds 3 --step-seconds 1.8
+python3 fly.py
+python3 land.py

@@ -1,0 +1,42 @@
+import sys, json, numpy as np, h
+# usage: leg.py N E H SPEED MAXSEC [tag] [camyaw]
+N,E,H,S,T = map(float, sys.argv[1:6]); tag = sys.argv[6] if len(sys.argv)>6 else 'leg'
+log = open('../log/track.jsonl','a')
+uu, vv = np.meshgrid(np.arange(320), np.arange(180))
+xn = (uu-160)/160.0; yn = (vv-90)/160.0
+def analyse(d, pitch, height):
+    th = np.radians(pitch)
+    ok = d>0.5
+    fwd = d*(np.cos(th) + yn*np.sin(th))
+    zr = d*(-yn*np.cos(th) + np.sin(th))
+    lat = d*xn
+    hab = height + zr
+    cor = ok & (np.abs(lat)<2.5) & (np.abs(zr)<1.5)
+    ahead = float(fwd[cor].min()) if cor.any() else 99.0
+    br = ok & (np.abs(lat)<3.0) & (hab>2.5+0.15*fwd) & (fwd<48)
+    if br.sum()>15:
+        f = fwd[br]; fm = np.percentile(f,10)
+        sel = br & (fwd<fm+3)
+        bridge = (round(float(fm),1), round(float(hab[sel].min()),1), round(float(hab[sel].max()),1), int(br.sum()))
+    else: bridge=None
+    return ahead, bridge
+r = h.fly('goto','--north',N,'--east',E,'--height',H,'--speed',S)
+t0=None; k=0
+while True:
+    r = h.step(1.0)
+    a = h.ac()
+    if t0 is None: t0=a['sim_time']
+    st = a['sim_time']; k+=1
+    args=['camera','A1','--pitch',0,'--yaw',0,'--depth',f'../log/{tag}_{st:.0f}.npy']
+    if k%3==1: args += ['--output',f'../log/{tag}_{st:.0f}.jpg']
+    cam = h.run(*args)
+    d = np.load(f'../log/{tag}_{st:.0f}.npy')
+    ahead, bridge = analyse(d, a['pitch_deg'], a['height'])
+    ob = {int(o['bearing_deg']): (o['distance'], o['rises_to']) for o in a['obstacles']}
+    rec = dict(h.brief(a), ob=ob, ahead=ahead, bridge=bridge, contacts=a['contacts'], roll=a['roll_deg'], pitch=a['pitch_deg'], cmd=a.get('command'), ev=r.get('events'))
+    log.write(json.dumps(rec)+'\n'); log.flush()
+    print(f"t={st:.1f} N={a['north']:.1f} E={a['east']:.1f} h={a['height']:.1f} v=({a['velocity_north']:.1f},{a['velocity_east']:.1f}) p={a['pitch_deg']:.0f} goal={a['goal']} ob0={ob.get(0)} ob90={ob.get(90)} ob270={ob.get(270)} ahead={ahead:.0f} bridge={bridge} con={len(a['contacts'])} ev={[e['text'] for e in r.get('events',[])]}", flush=True)
+    if a['state']!='flying' or a.get('verdict') or a['phase']!='flying': print(json.dumps(a)[:1500]); break
+    if ahead < 14:
+        print('STOP obstacle ahead', ahead); h.fly('hover'); break
+    if (a.get('command') or {}).get('status')=='done' or st-t0>=T: break

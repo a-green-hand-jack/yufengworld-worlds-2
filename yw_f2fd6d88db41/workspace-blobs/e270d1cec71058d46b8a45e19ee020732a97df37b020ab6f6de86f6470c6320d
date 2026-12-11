@@ -1,0 +1,212 @@
+"""Reactive grid planner for A1: maps obstacles from the sector list and the
+forward depth camera, plans A* to the goal, commands world-frame velocity.
+Runs in lockstep: each cycle advances the sim by DT seconds."""
+import heapq, json, math, subprocess, sys, time
+import numpy as np
+
+NAME = 'A1'
+DT = float(sys.argv[1]) if len(sys.argv) > 1 else 0.5
+CRUISE_H = float(sys.argv[2]) if len(sys.argv) > 2 else 6.0
+SPEED = float(sys.argv[3]) if len(sys.argv) > 3 else 4.5
+MAX_T = float(sys.argv[4]) if len(sys.argv) > 4 else 200.0
+GOAL = np.array([215.0, 66.0])
+N0, E0, RES = -60.0, -130.0, 1.0
+NN, NE = 340, 280
+occ = np.zeros((NN, NE), np.int16)   # hit count
+free = np.zeros((NN, NE), np.int16)  # pass-through count
+INFL = 3
+LOG = open('/hutian/repo/logs/nav.log', 'a')
+try:
+    occ[:] = np.load('/hutian/repo/logs/occ.npy'); free[:] = np.load('/hutian/repo/logs/free.npy')
+except Exception:
+    pass
+
+
+def sh(*args):
+    r = subprocess.run(['ht-role', *args], capture_output=True, text=True)
+    try:
+        return json.loads(r.stdout)
+    except Exception:
+        return {'raw': r.stdout, 'err': r.stderr}
+
+
+def cell(n, e):
+    return int(round((n - N0) / RES)), int(round((e - E0) / RES))
+
+
+def inb(i, j):
+    return 0 <= i < NN and 0 <= j < NE
+
+
+def ray(n, e, brg, dist, hit):
+    b = math.radians(brg)
+    dn, de = math.cos(b), math.sin(b)
+    for k in range(int(dist / RES)):
+        i, j = cell(n + dn * k * RES, e + de * k * RES)
+        if inb(i, j):
+            free[i, j] += 1
+    if hit:
+        i, j = cell(n + dn * dist, e + de * dist)
+        if inb(i, j):
+            occ[i, j] += 2
+
+
+def dilate(b, r):
+    out = b.copy()
+    idx = np.argwhere(b)
+    for di in range(-r, r + 1):
+        for dj in range(-r, r + 1):
+            if di * di + dj * dj > r * r:
+                continue
+            ii = np.clip(idx[:, 0] + di, 0, NN - 1)
+            jj = np.clip(idx[:, 1] + dj, 0, NE - 1)
+            out[ii, jj] = True
+    return out
+
+
+PROX = np.zeros((NN, NE), np.float32)
+
+
+def blocked():
+    b = (occ >= 4) & (occ > free // 3)
+    PROX[:] = 0
+    for r in (4, 5, 6, 7):
+        PROX[dilate(b, r)] += 0.6
+    return dilate(b, INFL)
+
+
+def astar(start, goal, blk):
+    if blk[start]:
+        blk = blk.copy(); blk[start] = False
+    openl = [(0, start)]
+    g = {start: 0}
+    par = {}
+    gi, gj = goal
+    moves = [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)]
+    n = 0
+    while openl:
+        _, cur = heapq.heappop(openl)
+        n += 1
+        if cur == goal or n > 60000:
+            break
+        ci, cj = cur
+        for di, dj, c in moves:
+            nb = (ci + di, cj + dj)
+            if not inb(*nb) or blk[nb]:
+                continue
+            ng = g[cur] + c * (1.0 + PROX[nb])
+            if ng < g.get(nb, 1e9):
+                g[nb] = ng; par[nb] = cur
+                h = math.hypot(nb[0] - gi, nb[1] - gj)
+                heapq.heappush(openl, (ng + h, nb))
+    if goal not in par:
+        return None
+    path = [goal]
+    while path[-1] != start:
+        path.append(par[path[-1]])
+    return path[::-1]
+
+
+def state():
+    d = sh('aircraft')
+    return d, d['aircraft'][0]
+
+
+def update_map(a, depth):
+    n, e, h = a['north'], a['east'], a['height']
+    for o in a['obstacles']:
+        hit = o['rises_to'] > h - 2.0
+        ray(n, e, o['bearing_deg'], min(o['distance'], 40.0), hit and o['distance'] < 40)
+    if depth is not None:
+        hdg = a['heading_deg'] + a['camera_yaw_deg']
+        band = depth[80:101, :]
+        band = np.where(band > 0.3, band, np.inf)
+        z = band.min(axis=0)
+        for u in range(0, 320, 4):
+            ang = math.atan((u - 160) / 160.0)
+            zz = z[u:u + 4].min()
+            if np.isfinite(zz):
+                rng = zz / math.cos(ang)
+                ray(n, e, hdg + math.degrees(ang), min(rng, 45), rng < 45)
+            else:
+                ray(n, e, hdg + math.degrees(ang), 40, False)
+
+
+def main():
+    t0 = time.time()
+    phase = 'cruise'
+    last_events = []
+    cam_yaw = 0.0
+    while True:
+        d, a = state()
+        if d.get('verdict') or d.get('phase') not in ('flying',):
+            print('END', d.get('phase'), d.get('verdict')); LOG.write(json.dumps(d) + '\n'); break
+        if d['sim_time'] > MAX_T:
+            print('MAX_T'); break
+        n, e, h = a['north'], a['east'], a['height']
+        depth = None
+        if a['state'] == 'landed' and phase == 'cruise':
+            r = sh('fly', NAME, 'takeoff', '--height', f'{CRUISE_H:.1f}', '--step-seconds', '1')
+            print('TAKEOFF', d['sim_time'], r.get('events'))
+            for _ in range(8):
+                d, a = state()
+                if a['agl_m'] > CRUISE_H - 1.5:
+                    break
+                sh('step', '--seconds', '0.5')
+            continue
+        update_map(a, depth)
+        dg = math.hypot(GOAL[0] - n, GOAL[1] - e)
+        if dg < 2.0 and phase == 'cruise':
+            phase = 'land'
+            r = sh('fly', NAME, 'land', '--step-seconds', '1')
+            print('LAND', r); continue
+        if phase == 'land':
+            r = sh('step', '--seconds', '1')
+            if r.get('events'): print('EV', r['events'])
+            if a['state'] == 'landed' or a.get('arrived'):
+                print('LANDED', d['sim_time'], a['north'], a['east']); break
+            continue
+        blk = blocked()
+        st = cell(n, e); gl = cell(*GOAL)
+        path = astar(st, gl, blk)
+        if path is None:
+            path = astar(st, gl, occ >= 4)
+        if path is None:
+            tgt = GOAL
+            print('NO PATH')
+        else:
+            k = min(len(path) - 1, 8)
+            # pick furthest point within 12 cells that is line-of-sight
+            tgt_c = path[k]
+            tgt = np.array([N0 + tgt_c[0] * RES, E0 + tgt_c[1] * RES])
+        vec = tgt - np.array([n, e])
+        dist = np.linalg.norm(vec)
+        # slow down near walls in the direction of travel and near goal
+        spd = min(SPEED, 0.8 * dg + 0.5)
+        brg = math.degrees(math.atan2(vec[1], vec[0])) % 360
+        for o in a['obstacles']:
+            diff = abs((o['bearing_deg'] - brg + 180) % 360 - 180)
+            if diff <= 20 and o['rises_to'] > h - 2:
+                spd = min(spd, max(1.8, (o['distance'] - 3.0) * 0.7))
+        v = vec / max(dist, 1e-6) * spd
+        # height: hold cruise, back off under overhead structure
+        ht = CRUISE_H
+        if a['clearance_up_m'] is not None and a['clearance_up_m'] < 3.0:
+            ht = max(2.5, h - (3.0 - a['clearance_up_m']))
+        if dg < 8:
+            ht = min(ht, 3.0)
+        vu = float(np.clip(0.8 * (ht - h), -1.5, 1.5))
+        cam_yaw = float(np.clip((brg - a['heading_deg'] + 180) % 360 - 180, -90, 90))
+        r = sh('fly', NAME, 'goto', '--north', f'{tgt[0]:.2f}', '--east', f'{tgt[1]:.2f}', '--height', f'{ht:.1f}', '--speed', f'{spd:.1f}', '--step-seconds', f'{DT}')
+        ev = r.get('events') or []
+        line = f"t={d['sim_time']:.1f} N={n:.1f} E={e:.1f} H={h:.1f} up={a['clearance_up_m']} dg={dg:.0f} tgt=({tgt[0]:.0f},{tgt[1]:.0f}) v=({v[0]:.1f},{v[1]:.1f},{vu:.1f}) path={len(path) if path else None} c={a['contacts']}"
+        LOG.write(line + (' EV ' + json.dumps(ev) if ev else '') + '\n'); LOG.flush()
+        if ev or int(d['sim_time'] / DT) % 6 == 0:
+            print(line, ev if ev else '', flush=True)
+        if not r.get('accepted', True):
+            print('REJ', r)
+    np.save('/hutian/repo/logs/occ.npy', occ); np.save('/hutian/repo/logs/free.npy', free)
+
+
+if __name__ == '__main__':
+    main()

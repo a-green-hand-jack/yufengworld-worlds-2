@@ -1,0 +1,109 @@
+#!/usr/bin/env python3
+"""Tower watch loop: step the lockstep clock, log the tracks of both stations,
+flag predicted conflicts, and return to the controller when something needs a call.
+
+Exits (and so holds tower's horizon) on: a new comment by a pilot on the frequency,
+a new predicted conflict, an environment event, a verdict, or the wall limit.
+"""
+import argparse, itertools, json, math, subprocess, sys, time
+
+ap = argparse.ArgumentParser()
+ap.add_argument("--step", type=float, default=2.0)
+ap.add_argument("--wall", type=float, default=420.0)
+ap.add_argument("--issue", type=int, default=2)
+ap.add_argument("--log", default="/hutian/repo/log/tracks.jsonl")
+ap.add_argument("--state", default="/hutian/repo/log/watch_state.json")
+ap.add_argument("--until", type=float, default=1e9, help="return when sim_time reaches this")
+a = ap.parse_args()
+
+def run(cmd, timeout=150):
+    try:
+        out = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout).stdout
+        return json.loads(out)
+    except Exception as e:
+        return {"error": repr(e)}
+
+try:
+    state = json.load(open(a.state))
+except Exception:
+    state = {"last_comment": 0, "alerts": {}}
+
+def new_comments():
+    cs = run(["forge", "api", f"repos/world/tower/issues/{a.issue}/comments"], 30)
+    if not isinstance(cs, list):
+        return []
+    new = [c for c in cs if c["id"] > state["last_comment"] and c["user"]["login"] != "tower"]
+    if cs:
+        state["last_comment"] = max(state["last_comment"], max(c["id"] for c in cs))
+    return new
+
+def vel(t):
+    h = math.radians(t.get("heading_deg", t.get("heading", 0.0)))
+    s = t.get("speed_m_s", t.get("speed", 0.0))
+    return s * math.cos(h), s * math.sin(h)   # north, east
+
+def pos(t):
+    p = t.get("position") or [t.get("north"), t.get("east")]
+    return p[0], p[1], t.get("height_m", t.get("height", p[2] if len(p) > 2 else 0.0))
+
+def merged(tr):
+    m = {}
+    for st, lst in tr.get("stations", {}).items():
+        for t in lst:
+            name = t.get("aircraft") or t.get("id") or t.get("name")
+            m.setdefault(name, dict(t, station=st))
+    return m
+
+def conflicts(m, horizon=8.0):
+    out = []
+    for (na, ta), (nb, tb) in itertools.combinations(sorted(m.items()), 2):
+        try:
+            (xa, ya, za), (xb, yb, zb) = pos(ta), pos(tb)
+            (ua, va), (ub, vb) = vel(ta), vel(tb)
+        except Exception:
+            continue
+        dx, dy, du, dv = xb - xa, yb - ya, ub - ua, vb - va
+        vv = du * du + dv * dv
+        tc = 0.0 if vv < 1e-6 else max(0.0, min(horizon, -(dx * du + dy * dv) / vv))
+        dmin = math.hypot(dx + du * tc, dy + dv * tc)
+        dz = abs(za - zb)
+        if dmin < 6.0 and dz < 3.0:
+            out.append({"pair": f"{na}/{nb}", "now_m": round(math.hypot(dx, dy), 1), "cpa_m": round(dmin, 1),
+                        "t_cpa_s": round(tc, 1), "dz_m": round(dz, 1)})
+    return out
+
+t0 = time.time()
+reason = None
+while reason is None:
+    st = run(["ht-role", "step", "--seconds", str(a.step)])
+    tr = run(["ht-role", "tracks"], 30)
+    m = merged(tr)
+    sim = tr.get("sim_time", st.get("sim_time"))
+    rec = {"sim_time": sim, "step": st, "tracks": tr}
+    open(a.log, "a").write(json.dumps(rec) + "\n")
+    line = " | ".join(
+        f"{n}@{t['station'][-5:]} N{pos(t)[0]:.1f} E{pos(t)[1]:.1f} h{pos(t)[2]:.1f} "
+        f"v{t.get('speed_m_s', t.get('speed', 0)):.1f} hdg{t.get('heading_deg', t.get('heading', 0)):.0f}"
+        for n, t in sorted(m.items())) if m else "no tracks"
+    print(f"t={sim} wait={st.get('waiting_for')} :: {line}", flush=True)
+    cf = conflicts(m)
+    fresh = [c for c in cf if sim is None or sim - state["alerts"].get(c["pair"], -99) > 6.0]
+    for c in fresh:
+        state["alerts"][c["pair"]] = sim
+    nc = new_comments()
+    if tr.get("verdict") or st.get("verdict") or tr.get("phase") not in (None, "flying"):
+        reason = {"verdict": tr.get("verdict") or st.get("verdict"), "phase": tr.get("phase")}
+    elif st.get("events"):
+        reason = {"events": st["events"]}
+    elif fresh:
+        reason = {"conflict": fresh}
+    elif nc:
+        reason = {"comments": [{"by": c["user"]["login"], "body": c["body"]} for c in nc]}
+    elif sim is not None and sim >= a.until:
+        reason = {"until": sim}
+    elif time.time() - t0 > a.wall:
+        reason = {"wall": round(time.time() - t0)}
+    elif "error" in st:
+        reason = {"step_error": st}
+    json.dump(state, open(a.state, "w"))
+print("RETURN", json.dumps(reason, ensure_ascii=False, indent=1))

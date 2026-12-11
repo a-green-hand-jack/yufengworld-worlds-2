@@ -1,0 +1,106 @@
+import json
+import math
+from pathlib import Path
+import subprocess
+import sys
+
+import numpy as np
+
+
+ROOT = Path('record')
+LOG = ROOT / 'telemetry.jsonl'
+HEIGHT = 3.5
+
+
+def call(*args):
+    return subprocess.check_output(['ht-role', *map(str, args)], text=True).strip()
+
+
+def record(kind, **fields):
+    with LOG.open('a') as stream:
+        print(json.dumps(dict(kind=kind, **fields), ensure_ascii=False), file=stream)
+
+
+def status():
+    snapshot = json.loads(call('aircraft'))
+    craft = snapshot['aircraft'][0]
+    pos = np.array([craft['north'], craft['east'], craft['height']])
+    vel = np.array([craft['velocity_north'], craft['velocity_east'], craft['velocity_up']])
+    record('state', time=snapshot['sim_time'], pos=pos.tolist(), vel=vel.tolist(),
+           heading=craft['heading_deg'], phase=snapshot['phase'], verdict=snapshot['verdict'],
+           arrived=craft['arrived'])
+    return snapshot, craft, pos, vel
+
+
+def move(north, east, settle=True):
+    goal = np.array([north, east, HEIGHT])
+    memory = np.zeros(3)
+    smooth = None
+    previous = None
+    while True:
+        snapshot, craft, pos, vel = status()
+        if snapshot['phase'] != 'flying' or snapshot['sim_time'] > 60:
+            raise RuntimeError(snapshot)
+        if pos[2] < 1.5 or pos[2] > 6 or np.linalg.norm(vel) > 6.4:
+            raise RuntimeError(('flight envelope', pos, vel))
+        error = goal - pos
+        if np.linalg.norm(error[:2]) < (0.55 if settle else 0.85) and (not settle or np.linalg.norm(vel[:2]) < 0.75):
+            break
+        smooth = vel if smooth is None else 0.82 * vel + 0.18 * smooth
+        if previous is not None:
+            memory = np.clip(0.8 * memory + 0.12 * (previous - smooth), -0.45, 0.45)
+        demand = (error - 0.33 * smooth) * 1.42 + memory
+        demand[2] = np.clip(demand[2], -0.7, 0.7)
+        demand[:2] *= min(1., 4.85 / max(1e-6, np.linalg.norm(demand[:2])))
+        previous = demand.copy()
+        reply = json.loads(call('fly', 'A1', 'velocity', '--north', round(demand[0], 3),
+                                '--east', round(demand[1], 3), '--up', round(demand[2], 3),
+                                '--seconds', 1.2, '--step-seconds', 0.6))
+        if not reply.get('accepted'):
+            raise RuntimeError(reply)
+    print('station', snapshot['sim_time'], pos, flush=True)
+
+
+def scan(stage, side, exit_north):
+    snapshot, craft, pos, vel = status()
+    stem = ROOT / f'wall{stage}-{"east" if side > 0 else "west"}'
+    yaw = (-(craft['heading_deg']) + 180) % 360 - 180
+    if abs(yaw) > 85:
+        raise RuntimeError(('camera not facing corridor', yaw))
+    call('camera', 'A1', '--pitch', 0, '--yaw', round(yaw, 2), '--output', stem.with_suffix('.jpg'),
+         '--depth', stem.with_suffix('.npy'))
+    image = np.load(stem.with_suffix('.npy'))
+    patch = image[168:192, 310:330]
+    valid = patch[(patch > 0) & np.isfinite(patch)]
+    if valid.size < 0.85 * patch.size:
+        raise RuntimeError(('insufficient valid depth', stem))
+    low, middle, high = np.percentile(valid, [10, 50, 90])
+    distance = exit_north - pos[0] - 0.25
+    through = low > distance + 1.0
+    if not through and high > distance - 0.55:
+        raise RuntimeError(('ambiguous depth', stem, low, high, distance))
+    record('scan', time=snapshot['sim_time'], stage=stage, east=side, north=pos[0],
+           depth_m=[low, middle, high], exit_distance=distance, through=bool(through))
+    print('scan', stem, round(middle, 2), 'exit distance', round(distance, 2), 'open', through, flush=True)
+    return through
+
+
+def cross(stage, entry_station, exit_north, side):
+    move(entry_station, side)
+    if scan(stage, side, exit_north):
+        raise RuntimeError('expected first surveyed pocket to be closed; reassess other opening')
+    side = -side
+    move(entry_station, side)
+    if not scan(stage, side, exit_north):
+        raise RuntimeError('neither opening verified; hold before entering')
+    return side
+
+
+if __name__ == '__main__':
+    stations = [(3.8, 16.5), (20.5, 31.0), (35.0, 45.5)]
+    side = -8.2
+    for stage, (entry, exit_north) in enumerate(stations, start=1):
+        side = cross(stage, entry, exit_north, side)
+    move(50.8, side, False)
+    move(53.5, 0)
+    print('Ready for landing; lockstep stopped.', flush=True)

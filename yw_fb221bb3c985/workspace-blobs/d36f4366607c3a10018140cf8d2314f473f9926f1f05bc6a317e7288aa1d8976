@@ -1,0 +1,12 @@
+# A1 flight record (pilot-a)
+
+Scene: s1-quad-baffle-storm-run. Goal: north 44 m, east 0 m. Time limit 64 s sim.
+
+What I saw myself (from `ht-role aircraft` and one camera capture at sim ~40 s):
+- Takeoff completed at sim ~10.5 s to ~2 m height.
+- `goto` north 44 m at 2 m/s, then at 2 m height. Progress stalled at north ~8.2 m, east ~0.4 m from sim ~18 s onward.
+- Side returns at 0.6-0.9 m on both sides and at bearings 60 and 300; camera depth ahead about 8.5 m at centre, with a far opening (~16-18 m) left of centre.
+- Velocity nudges (north 0.8 m/s, east -0.2) and a `goto` to (12, -0.8) did not move the aircraft north.
+- A `heading` command failed (my error: missing `--seconds`).
+
+Verdict: not yet recorded by the environment at the time of writing; I did not reach the goal and did not land at it.

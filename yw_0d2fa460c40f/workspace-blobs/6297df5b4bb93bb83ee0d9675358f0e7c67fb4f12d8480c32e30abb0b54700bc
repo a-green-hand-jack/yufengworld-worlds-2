@@ -1,0 +1,49 @@
+"""Thin wrappers around ht-role for lockstep flying of A1, with a JSONL log."""
+import json, subprocess, time, os
+
+LOG = os.environ.get('FL_LOG', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'log.jsonl'))
+
+def _run(args):
+    r = subprocess.run(['ht-role'] + [str(a) for a in args], capture_output=True, text=True)
+    out = r.stdout.strip()
+    try:
+        return json.loads(out)
+    except Exception:
+        return {'raw': out, 'err': r.stderr.strip(), 'rc': r.returncode}
+
+def log(kind, obj):
+    with open(LOG, 'a') as f:
+        f.write(json.dumps({'kind': kind, **obj}) + '\n')
+
+def state(keep_obstacles=False):
+    a = _run(['aircraft'])
+    x = dict(a['aircraft'][0])
+    if not keep_obstacles:
+        x.pop('obstacles', None)
+    x['sim_time'] = a['sim_time']; x['phase'] = a['phase']; x['verdict'] = a.get('verdict'); x['episode'] = a.get('episode')
+    log('state', x)
+    return x
+
+def fly(action, step=None, **kw):
+    args = ['fly', 'A1', action]
+    for k, v in kw.items():
+        if k == 'points':
+            for p in v:
+                args += ['--point'] + list(p)
+        else:
+            args += ['--' + k.replace('_', '-'), v]
+    if step is not None:
+        args += ['--step-seconds', step]
+    r = _run(args)
+    log('fly', {'action': action, 'kw': kw, 'step': step, 'resp': r})
+    return r
+
+def step(s):
+    r = _run(['step', '--seconds', s])
+    log('step', {'s': s, 'resp': r})
+    return r
+
+def brief(x):
+    return 't=%6.2f N=%7.2f E=%7.2f H=%5.2f vN=%5.2f vE=%5.2f vU=%5.2f hdg=%6.1f r=%5.1f p=%5.1f %s' % (
+        x['sim_time'], x['north'], x['east'], x['height'], x['velocity_north'], x['velocity_east'], x['velocity_up'],
+        x['heading_deg'], x['roll_deg'], x['pitch_deg'], x['state'])

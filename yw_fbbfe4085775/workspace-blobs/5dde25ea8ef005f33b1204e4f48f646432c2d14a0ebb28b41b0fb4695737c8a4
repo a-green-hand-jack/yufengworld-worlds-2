@@ -1,0 +1,11 @@
+t=6.2 wp0 N=0.1 E=-73.3 H=5.21 agl=5.0 cu=None rem=157.3 lat=0.10L v=6.0 free=14.0 fl=29.1 dmin=7.4 vN=-0.0 vE=4.0 bat=100.0
+t=6.8 wp0 N=0.1 E=-70.7 H=4.96 agl=4.9 cu=None rem=154.7 lat=0.10L v=6.0 free=14.0 fl=99 dmin=7.4 vN=-0.1 vE=5.6 bat=100.0
+t=7.4 wp0 N=0.1 E=-67.3 H=4.98 agl=4.9 cu=None rem=151.3 lat=0.10L v=6.0 free=50.0 fl=29.2 dmin=7.4 vN=-0.1 vE=5.6 bat=100.0
+t=8.0 wp0 N=0.1 E=-63.7 H=5.04 agl=4.9 cu=None rem=147.7 lat=0.00L v=6.0 free=50.0 fl=99 dmin=7.5 vN=-0.0 vE=5.9 bat=100.0
+t=8.6 wp0 N=0.0 E=-60.3 H=5.09 agl=4.9 cu=None rem=144.3 lat=0.00L v=6.0 free=50.0 fl=41.5 dmin=7.5 vN=-0.0 vE=5.8 bat=100.0
+t=9.2 wp0 N=0.1 E=-56.6 H=5.00 agl=4.9 cu=None rem=140.6 lat=0.05L v=6.0 free=50.0 fl=37.8 dmin=7.5 vN=-0.1 vE=6.0 bat=100.0
+t=9.8 wp0 N=0.1 E=-53.1 H=5.01 agl=4.9 cu=None rem=137.1 lat=0.10L v=6.0 free=50.0 fl=34.1 dmin=7.4 vN=0.1 vE=5.9 bat=100.0
+t=10.4 wp0 N=0.1 E=-49.6 H=5.24 agl=4.9 cu=None rem=133.6 lat=0.10L v=6.0 free=50.0 fl=30.4 dmin=7.4 vN=-0.1 vE=5.9 bat=100.0
+t=11.0 wp0 N=0.1 E=-45.9 H=5.05 agl=4.8 cu=None rem=129.9 lat=0.00L v=6.0 free=50.0 fl=29.6 dmin=7.5 vN=-0.2 vE=5.9 bat=100.0
+t=11.6 wp0 N=0.0 E=-42.5 H=5.04 agl=4.9 cu=None rem=126.5 lat=0.00L v=6.0 free=50.0 fl=29.5 dmin=7.5 vN=-0.1 vE=5.9 bat=100.0
+t=12.2 wp0 N=-0.1 E=-39.1 H=5.00 agl=4.9 cu=None rem=123.1 lat=0.00L v=6.0 free=50.0 fl=29.7 dmin=7.5 vN=0.1 vE=5.8 bat=100.0

@@ -1,0 +1,36 @@
+"""Clearance of a polyline from every published ground obstacle (vectorized)."""
+import json, sys
+import numpy as np
+
+
+def load_obs(path):
+    f = json.load(open(path))
+    o = [x for x in f["obstacles"] if x["bottom"] < 7.5]
+    return np.array([[x["north"][0], x["north"][1], x["east"][0], x["east"][1]] for x in o])
+
+
+def clearance(points, B):
+    P = np.asarray(points, float)
+    dn = np.maximum(np.maximum(B[None, :, 0] - P[:, None, 0], P[:, None, 0] - B[None, :, 1]), 0)
+    de = np.maximum(np.maximum(B[None, :, 2] - P[:, None, 1], P[:, None, 1] - B[None, :, 3]), 0)
+    return np.hypot(dn, de).min(axis=1)
+
+
+def densify(wp, step=0.1):
+    out = []
+    for a, b in zip(wp, wp[1:]):
+        a = np.array(a, float); b = np.array(b, float)
+        k = max(2, int(np.linalg.norm(b - a) / step) + 1)
+        out.append(a + (b - a) * np.linspace(0, 1, k)[:, None])
+    return np.vstack(out)
+
+
+if __name__ == "__main__":
+    B = load_obs(sys.argv[1])
+    wp = json.loads(sys.argv[2])
+    tot = 0
+    for a, b in zip(wp, wp[1:]):
+        c = clearance(densify([a, b]), B)
+        L = float(np.hypot(b[0] - a[0], b[1] - a[1])); tot += L
+        print(a, "->", b, "len %.1f min clearance %.2f" % (L, c.min()))
+    print("total %.1f" % tot)

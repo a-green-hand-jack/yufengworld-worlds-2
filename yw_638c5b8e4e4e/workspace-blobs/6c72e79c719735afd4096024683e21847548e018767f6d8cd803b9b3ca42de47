@@ -1,0 +1,61 @@
+#!/usr/bin/env python3
+"""Capture the forward depth camera of NAME and print a top-down free-space profile.
+
+For each bearing column band, the nearest return within a height band around
+the aircraft (world frame), so a street/gap shows as a long range.
+"""
+import json, subprocess, sys
+import numpy as np
+
+def capture(name, tag):
+    f = "/tmp/cam/%s_%s" % (name, tag)
+    subprocess.run(["ht-role", "camera", name, "--output", f + ".jpg", "--depth", f + ".npy"], capture_output=True, text=True)
+    return np.load(f + ".npy")
+
+def points(d, a, cam_pitch=-10.0, f=160.0, cx=160.0, cy=90.0):
+    """World-frame (north, east, height) of each valid pixel; ignores roll/pitch of the body."""
+    h, w = d.shape
+    u, v = np.meshgrid(np.arange(w), np.arange(h))
+    z = d
+    x = (u - cx) / f * z          # right
+    y = (v - cy) / f * z          # down
+    p = np.radians(cam_pitch + a.get("pitch_deg", 0.0))
+    fwd = z * np.cos(p) + y * np.sin(p) * -1.0 * -1.0 if False else z * np.cos(p) - y * np.sin(-p) * -1.0
+    # camera pitched by p (negative = looking down): forward_h = z cos p + y sin p ; up = z sin p - y cos p
+    fwd = z * np.cos(p) + y * np.sin(p)
+    up = z * np.sin(p) - y * np.cos(p)
+    hd = np.radians(a["heading_deg"])
+    n = a["north"] + fwd * np.cos(hd) - x * np.sin(hd)
+    e = a["east"] + fwd * np.sin(hd) + x * np.cos(hd)
+    hh = a["height"] + up
+    ok = z > 1.0
+    return n, e, hh, ok, fwd, x
+
+def profile(name, a, tag="x", band=(-1.5, 1.5)):
+    d = capture(name, tag)
+    n, e, hh, ok, fwd, x = points(d, a)
+    rel = hh - a["height"]
+    m = ok & (rel > band[0]) & (rel < band[1])
+    out = []
+    for c0 in range(0, 320, 20):
+        sl = (slice(None), slice(c0, c0 + 20))
+        mm = m[sl]
+        bearing = np.degrees(np.arctan((c0 + 10 - 160) / 160.0))
+        if mm.any():
+            r = np.hypot(fwd[sl][mm], x[sl][mm])
+            i = np.argmin(r)
+            out.append((bearing, float(np.percentile(r, 5)), float(n[sl][mm][i]), float(e[sl][mm][i])))
+        else:
+            out.append((bearing, None, None, None))
+    return out, (n, e, hh, ok)
+
+if __name__ == "__main__":
+    sys.path.insert(0, "/hutian/repo/tools")
+    from st import state
+    s = state()
+    for a in s["aircraft"]:
+        if len(sys.argv) > 1 and a["aircraft"] not in sys.argv[1:]:
+            continue
+        out, _ = profile(a["aircraft"], a, "t%05.1f" % s["sim_time"])
+        print(a["aircraft"], "N%.1f E%.1f h%.1f hdg%.0f" % (a["north"], a["east"], a["height"], a["heading_deg"]))
+        print("   " + " ".join("%+.0f:%s" % (b, "open" if r is None else "%.0f" % r) for b, r, _, _ in out))

@@ -1,0 +1,49 @@
+import json
+import math
+import os
+import subprocess
+import time
+import urllib.request
+from collections import deque
+
+
+base = subprocess.check_output(['ht-resource', 'url', 'airspace'], text=True).strip()
+
+
+def request(route, payload=None):
+    data = None if payload is None else json.dumps(payload).encode()
+    headers = {'Authorization': 'Bearer ' + os.environ['HT_RESOURCE_TOKEN'],
+               'Content-Type': 'application/json'}
+    with urllib.request.urlopen(urllib.request.Request(base + '/member/' + route,
+                                data=data, headers=headers), timeout=3) as reply:
+        return json.load(reply)
+
+
+history = deque(maxlen=6)
+with open('flight.jsonl', 'a', buffering=1) as log:
+    while True:
+        state = request('status')
+        craft = state['aircraft'][0]
+        now = state['sim_time']
+        goal = craft['goal']
+        log.write(json.dumps({'time': now, 'craft': craft, 'verdict': state.get('verdict')}) + '\n')
+        if state.get('verdict') or craft['arrived']:
+            break
+        history.append((now, goal))
+        span = max(0.1, now - history[0][0])
+        drift = [(coord - prev) / span for coord, prev in zip(goal, history[0][1])]
+        error = [goal[0] - craft['north'], goal[1] - craft['east']]
+        distance = math.hypot(*error)
+        horizontal = [feed + 1.0 * gap for feed, gap in zip(drift, error)]
+        scale = max(1, math.hypot(*horizontal) / 5.8)
+        height = craft['height'] - craft['goal_ground_m']
+        target = 0.66 if distance < 3 else 1.15
+        speed = math.hypot(craft['velocity_north'], craft['velocity_east'])
+        if len(history) >= 5 and distance < 1.1 and height < 1.1 and speed < 1.8 and math.hypot(*drift) < 1.35:
+            result = request('command', {'aircraft': 'A1', 'action': 'land'})
+            log.write(json.dumps({'land': result, 'deck_velocity': drift, 'range': distance, 'speed': speed}) + '\n')
+            print('Landing window:', now, distance, drift, speed, flush=True)
+            break
+        request('command', {'aircraft': 'A1', 'action': 'velocity', 'north': horizontal[0]/scale,
+                            'east': horizontal[1]/scale, 'up': max(-0.65, min(0.7, target-height)), 'seconds': 1})
+        time.sleep(0.14)

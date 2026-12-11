@@ -1,0 +1,25 @@
+import json, subprocess, sys
+import numpy as np
+def state():
+    d = json.loads(subprocess.run(["ht-role", "aircraft"], capture_output=True, text=True).stdout)
+    return d
+def show(d):
+    a = d["aircraft"][0]
+    print("t=%.1f st=%s N=%.2f E=%.2f H=%.2f agl=%.2f hdg=%.1f v=(%.2f,%.2f,%.2f) up=%s cmd=%s verdict=%s" % (
+        d["sim_time"], a["state"], a["north"], a["east"], a["height"], a["agl_m"], a["heading_deg"],
+        a["velocity_north"], a["velocity_east"], a["velocity_up"], a["clearance_up_m"], a["command"], d["verdict"]))
+    print(" obs:", " ".join("%d:%.1f/%.1f" % (o["bearing_deg"], o["distance"], o["rises_to"]) for o in a["obstacles"]))
+def depth(pitch=0, yaw=0, f="/tmp/d.npy"):
+    subprocess.run(["ht-role", "camera", "O1", "--pitch", str(pitch), "--yaw", str(yaw), "--depth", f], capture_output=True)
+    z = np.load(f)
+    # horizontal band: rows near centre; per-column median depth, binned into 16 columns
+    band = z[150:210]
+    band = np.where(band > 0, band, np.nan)
+    cols = np.nanmedian(band, axis=0)
+    b = [np.nanmedian(cols[i:i+40]) for i in range(0, 640, 40)]
+    print(" depth(yaw=%s) L->R:" % yaw, " ".join("%.1f" % x for x in b))
+    return z
+if __name__ == "__main__":
+    show(state())
+    for y in sys.argv[1:]:
+        depth(0, int(y))

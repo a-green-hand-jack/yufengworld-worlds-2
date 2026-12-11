@@ -1,0 +1,2 @@
+{"phase": "flying", "sim_time": 0.8, "stations": {"tower-south": []}, "verdict": null}
+{"phase": "ended", "sim_time": 4.2, "stations": {"tower-south": []}, "verdict": {"aircraft": {}, "outcome": "crashed", "sim_time": 4.2}}

@@ -1,0 +1,35 @@
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from fly import call, record, status
+
+
+def land():
+    snapshot, craft, pos, vel = status()
+    if craft['distance_to_goal'] > 0.8 or np.linalg.norm(vel[:2]) > 0.85:
+        raise RuntimeError('Landing interlock: not centered and slow enough')
+    result = json.loads(call('fly', 'A1', 'land', '--step-seconds', 1.0))
+    while True:
+        record('landing_step', response=result)
+        if result.get('verdict') or result['phase'] != 'flying':
+            break
+        snapshot, craft, pos, vel = status()
+        if snapshot['phase'] != 'flying' or craft['arrived']:
+            break
+        result = json.loads(call('step', '--seconds', 0.5))
+    print(json.dumps(result, ensure_ascii=False), flush=True)
+    Path('record/landing-event.json').write_text(json.dumps(result, indent=2) + '\n')
+    snapshot, craft, pos, vel = status()
+    Path('record/final.json').write_text(json.dumps(snapshot, indent=2) + '\n')
+    print(json.dumps({key: snapshot[key] for key in ('phase', 'sim_time', 'verdict')}), flush=True)
+    if snapshot.get('verdict') is not None:
+        with Path('DEBRIEF.md').open('a') as stream:
+            print('\n环境终局（`record/final.json`）：`' + json.dumps(snapshot['verdict'], ensure_ascii=False) + '`。', file=stream)
+            print(f"终局时间 {snapshot['sim_time']:.2f} s，机体状态 `{craft['state']}`，距目标 {craft['distance_to_goal']:.2f} m。", file=stream)
+
+
+if __name__ == '__main__':
+    land()

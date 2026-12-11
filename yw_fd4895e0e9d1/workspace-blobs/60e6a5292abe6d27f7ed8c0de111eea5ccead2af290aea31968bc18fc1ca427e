@@ -1,0 +1,17 @@
+import sys, json; sys.path.insert(0, '/hutian/repo/fly')
+import ctl, api
+
+def run(legs):
+    """legs: (dir, target, axis, hold_seconds, (n, e) of the waypoint)"""
+    for d, target, axis, hold_s, wp, *rest in legs:
+        r = ctl.fly_leg(d, target, axis, vmax=rest[0] if rest else 6.0, bridge_stop=rest[1] if len(rest) > 1 else None, bridge_after=rest[2] if len(rest) > 2 else None)
+        ctl.log('LEG', d, target, axis, '->', r[0], r[1] if r[0] != 'ended' else '')
+        if r[0] != 'arrived':
+            return r
+        s, a = ctl.hold(wp[0], wp[1], hold_s)
+        ctl.log('AT', wp, 'tel', a['north'], a['east'], 'h', a['height'], 'fix', ctl.corner_fix(a), 'bias', ctl.BIAS, 't', s['sim_time'])
+    return ('done', None)
+
+if __name__ == '__main__':
+    ctl.BIAS[:] = json.loads(sys.argv[1])
+    print(run(json.loads(sys.argv[2])), 'BIAS', json.dumps(ctl.BIAS))

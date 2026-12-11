@@ -1,0 +1,350 @@
+"""Online occupancy mapping + replanning navigator for A1 (lockstep clock).
+
+Usage: nav.py --goal N E [--seconds S] [--hfly H] [--vmax V] [--block N0 N1 E0 E1 ...] [--land]
+State (map, log) persists in STATE_DIR between invocations.
+"""
+import argparse, heapq, json, math, os, struct, sys, time, zlib
+import numpy as np
+import api
+
+STATE_DIR = os.environ.get('NAV_STATE', '/hutian/navstate')
+N0, N1, E0, E1 = -60, 320, -180, 180      # map bounds (m), 1 m cells
+H, W = N1 - N0, E1 - E0
+SLAB = 1.3                                # half thickness of the planning slab (m)
+HARD = 1.5                                # cells closer than this to an obstacle are blocked
+SOFT = 5.0
+FX = 160.0; CX = 160.0; CY = 90.0
+
+
+def cell(n, e):
+    return int(math.floor(n - N0)), int(math.floor(e - E0))
+
+
+class Map:
+    def __init__(self):
+        self.L = np.zeros((H, W), np.float32)       # log-odds
+        self.seen = np.zeros((H, W), bool)
+        self.block = np.zeros((H, W), bool)         # manual hints
+
+    def load(self, path):
+        z = np.load(path)
+        self.L, self.seen, self.block = z['L'], z['seen'], z['block']
+
+    def save(self, path):
+        np.savez_compressed(path, L=self.L, seen=self.seen, block=self.block)
+
+    def occ(self):
+        return (self.L > 0.6) | self.block
+
+    def integrate(self, origin, pts, valid, hfly):
+        """origin (n,e,up); pts [M,3] world n,e,up of returns; valid [M] bool; for invalid, pts holds unit dirs."""
+        n0, e0, u0 = origin
+        d = pts - np.array(origin)[None, :]
+        d[~valid] = pts[~valid]                     # unit directions for no-return pixels
+        rh = np.hypot(d[:, 0], d[:, 1])
+        rh_safe = np.maximum(rh, 1e-6)
+        tan_el = np.abs(d[:, 2]) / rh_safe
+        dirn, dire = d[:, 0] / rh_safe, d[:, 1] / rh_safe
+        # the ray leaves the slab [hfly-SLAB, hfly+SLAB] at this horizontal range
+        dz0 = u0 - hfly
+        room = np.where(d[:, 2] > 0, SLAB - dz0, SLAB + dz0)
+        exit_r = np.maximum(room, 0.0) / np.maximum(tan_el, 1e-3)
+        margin = 0.8 + 0.008 * rh ** 2
+        free_r = np.where(valid, np.minimum(rh - margin, exit_r), np.minimum(exit_r, 18.0))
+        free_r = np.clip(free_r, 0.0, 26.0)
+        inslab = valid & (np.abs(pts[:, 2] - hfly) <= SLAB) & (rh < 22.0) & (rh > 0.6)
+        # free cells
+        ts = np.arange(0.4, 26.0, 0.6)[None, :]
+        m = ts < free_r[:, None]
+        fn = (n0 + dirn[:, None] * ts)[m]; fe = (e0 + dire[:, None] * ts)[m]
+        fi = np.floor(fn - N0).astype(int); fj = np.floor(fe - E0).astype(int)
+        ok = (fi >= 0) & (fi < H) & (fj >= 0) & (fj < W)
+        free = np.zeros((H, W), bool); free[fi[ok], fj[ok]] = True
+        # hit cells, weight by range
+        hi = np.floor(pts[inslab, 0] - N0).astype(int); hj = np.floor(pts[inslab, 1] - E0).astype(int)
+        hr = rh[inslab]
+        ok = (hi >= 0) & (hi < H) & (hj >= 0) & (hj < W)
+        hi, hj, hr = hi[ok], hj[ok], hr[ok]
+        cnt = np.zeros((H, W), np.float32)
+        wgt = np.where(hr < 10, 0.5, np.where(hr < 16, 0.25, 0.1)).astype(np.float32)
+        np.add.at(cnt, (hi, hj), wgt)
+        hit = cnt >= 0.5                            # needs a few pixels to agree
+        add = np.minimum(cnt, 1.5)
+        self.L[hit] += add[hit]
+        fo = free & ~hit
+        self.L[fo] -= 0.4
+        np.clip(self.L, -2.0, 4.0, out=self.L)
+        self.seen |= free | hit
+
+
+def dilate(b):
+    o = b.copy()
+    o[1:, :] |= b[:-1, :]; o[:-1, :] |= b[1:, :]; o[:, 1:] |= b[:, :-1]; o[:, :-1] |= b[:, 1:]
+    return o
+
+
+def dilate8(b):
+    o = dilate(b)
+    o[1:, 1:] |= b[:-1, :-1]; o[:-1, :-1] |= b[1:, 1:]; o[1:, :-1] |= b[:-1, 1:]; o[:-1, 1:] |= b[1:, :-1]
+    return o
+
+
+def dist_map(occ, maxd=7):
+    """Approximate distance (cells) to nearest occupied, alternating 4/8 dilation."""
+    dist = np.full(occ.shape, float(maxd + 1), np.float32)
+    dist[occ] = 0
+    cur = occ
+    for k in range(1, maxd + 1):
+        nxt = dilate(cur) if k % 2 else dilate8(cur)
+        dist[nxt & ~cur] = k * 0.85 if k > 1 else 1.0
+        cur = nxt
+    return dist
+
+
+def astar(cost, blocked, start, goal, wgt=1.3):
+    """cost: per-cell extra cost; blocked: bool. Returns list of cells or None."""
+    si, sj = start; gi, gj = goal
+    g = {start: 0.0}; parent = {}
+    pq = [(0.0, 0.0, start)]
+    closed = set()
+    nb = [(1, 0, 1.0), (-1, 0, 1.0), (0, 1, 1.0), (0, -1, 1.0), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)]
+    best = (1e18, start)
+    nexp = 0
+    while pq:
+        f, gc, c = heapq.heappop(pq)
+        if c in closed:
+            continue
+        closed.add(c)
+        nexp += 1
+        i, j = c
+        hd = math.hypot(i - gi, j - gj)
+        if hd < best[0]:
+            best = (hd, c)
+        if hd <= 1.0:
+            path = [c]
+            while c in parent:
+                c = parent[c]; path.append(c)
+            return path[::-1], nexp
+        if nexp > 120000:
+            break
+        for di, dj, dc in nb:
+            a, b = i + di, j + dj
+            if a < 0 or a >= H or b < 0 or b >= W:
+                continue
+            n = (a, b)
+            if n in closed or blocked[a, b]:
+                continue
+            ng = gc + dc * (1.0 + cost[a, b])
+            if ng < g.get(n, 1e18):
+                g[n] = ng; parent[n] = c
+                heapq.heappush(pq, (ng + wgt * math.hypot(a - gi, b - gj), ng, n))
+    return None, nexp
+
+
+def write_png(path, rgb):
+    h, w, _ = rgb.shape
+    raw = b''.join(b'\x00' + rgb[i].tobytes() for i in range(h))
+    def chunk(t, d):
+        return struct.pack('>I', len(d)) + t + d + struct.pack('>I', zlib.crc32(t + d) & 0xffffffff)
+    open(path, 'wb').write(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', w, h, 8, 2, 0, 0, 0))
+                           + chunk(b'IDAT', zlib.compress(raw, 6)) + chunk(b'IEND', b''))
+
+
+def render(mp, track, path, goal, out, scale=2, crop=None):
+    img = np.full((H, W, 3), 110, np.uint8)             # unknown grey
+    img[mp.seen & (mp.L <= 0.6)] = (235, 235, 235)
+    img[mp.L > 0.6] = (20, 20, 20)
+    img[mp.block] = (150, 60, 160)
+    for k in range(0, H, 20):
+        img[k, ::4] = (90, 140, 200)
+    for k in range(0, W, 20):
+        img[::4, k] = (90, 140, 200)
+    zi, zj = cell(0, 0)
+    img[zi, :, :][::2] = (60, 100, 220)                 # north = 0 line
+    img[:, zj, :][::2] = (60, 100, 220)                 # east = 0 line
+    if path:
+        for (i, j) in path:
+            img[i, j] = (240, 160, 0)
+    for (n, e) in track:
+        i, j = cell(n, e)
+        if 0 <= i < H and 0 <= j < W:
+            img[i, j] = (220, 30, 30)
+    gi, gj = cell(*goal)
+    if 0 <= gi < H and 0 <= gj < W:
+        img[max(gi - 2, 0):gi + 3, max(gj - 2, 0):gj + 3] = (0, 180, 0)
+    img = img[::-1]                                     # north up
+    if crop:
+        n_lo, n_hi, e_lo, e_hi = crop
+        img = img[H - (n_hi - N0):H - (n_lo - N0), e_lo - E0:e_hi - E0]
+    img = np.repeat(np.repeat(img, scale, 0), scale, 1)
+    write_png(out, np.ascontiguousarray(img))
+
+
+def cam_points(depth, a, gyaw, gpitch, sub=2):
+    """World points (n,e,up) of depth pixels; for invalid pixels, unit world direction. Returns origin, pts, valid."""
+    d = depth[sub // 2::sub, sub // 2::sub]
+    v, u = np.mgrid[sub // 2:180:sub, sub // 2:320:sub]
+    x = (u - CX) / FX; y = (v - CY) / FX
+    valid = d > 0.05
+    z = np.where(valid, d, 1.0)
+    g, r = math.radians(gyaw), math.radians(gpitch)
+    fwd = np.array([math.cos(r) * math.cos(g), math.cos(r) * math.sin(g), math.sin(r)])
+    rgt = np.array([-math.sin(g), math.cos(g), 0.0])
+    upc = np.array([-math.sin(r) * math.cos(g), -math.sin(r) * math.sin(g), math.cos(r)])
+    # body coords (fwd, right, up)
+    pb = (z[..., None] * (fwd[None, None, :] + x[..., None] * rgt[None, None, :] - y[..., None] * upc[None, None, :]))
+    pb = pb.reshape(-1, 3)
+    pb_ned = np.stack([pb[:, 0], pb[:, 1], -pb[:, 2]], 1)
+    psi, th, ph = math.radians(a['heading_deg']), math.radians(a['pitch_deg']), math.radians(a['roll_deg'])
+    cps, sps, cth, sth, cph, sph = math.cos(psi), math.sin(psi), math.cos(th), math.sin(th), math.cos(ph), math.sin(ph)
+    R = np.array([[cps * cth, cps * sth * sph - sps * cph, cps * sth * cph + sps * sph],
+                  [sps * cth, sps * sth * sph + cps * cph, sps * sth * cph - cps * sph],
+                  [-sth, cth * sph, cth * cph]])
+    w = pb_ned @ R.T
+    vd = valid.reshape(-1)
+    wn = np.stack([w[:, 0], w[:, 1], -w[:, 2]], 1)
+    origin = (a['north'], a['east'], a['height'])
+    nrm = np.linalg.norm(wn, axis=1, keepdims=True)
+    pts = np.where(vd[:, None], wn + np.array(origin)[None, :], wn / np.maximum(nrm, 1e-9))
+    return origin, pts, vd
+
+
+def scan(mp, a, sim_t, hfly, yaws=(-90, 0, 90)):
+    stale = 0
+    for gy in yaws:
+        # counter body pitch a little so the slab stays in view
+        gp = float(np.clip(-a['pitch_deg'], -25, 20))
+        api.gimbal(pitch=gp, yaw=gy)
+        d, t = api.depth()
+        if abs(t - sim_t) > 0.011:
+            stale += 1
+            continue
+        origin, pts, valid = cam_points(d, a, gy, gp)
+        mp.integrate(origin, pts, valid, hfly)
+    return stale
+
+
+def los(blockmap, p, q):
+    n = int(max(abs(q[0] - p[0]), abs(q[1] - p[1])) * 2) + 1
+    for k in range(n + 1):
+        t = k / n
+        i = int(math.floor(p[0] + (q[0] - p[0]) * t - N0)); j = int(math.floor(p[1] + (q[1] - p[1]) * t - E0))
+        if i < 0 or i >= H or j < 0 or j >= W or blockmap[i, j]:
+            return False
+    return True
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument('--goal', nargs=2, type=float, required=True)
+    ap.add_argument('--seconds', type=float, default=20.0)
+    ap.add_argument('--hfly', type=float, default=6.0)
+    ap.add_argument('--vmax', type=float, default=6.0)
+    ap.add_argument('--dt', type=float, default=0.5)
+    ap.add_argument('--block', nargs=4, type=float, action='append', default=[])
+    ap.add_argument('--unblock', action='store_true')
+    ap.add_argument('--arrive', type=float, default=1.0)
+    ap.add_argument('--crop', nargs=4, type=int)
+    args = ap.parse_args()
+    os.makedirs(STATE_DIR, exist_ok=True)
+    mp = Map()
+    mpath = os.path.join(STATE_DIR, 'map.npz')
+    tpath = os.path.join(STATE_DIR, 'track.json')
+    track = []
+    if os.path.exists(mpath):
+        mp.load(mpath)
+        track = json.load(open(tpath))
+    if args.unblock:
+        mp.block[:] = False
+    for (a0, a1, b0, b1) in args.block:
+        i0, j0 = cell(a0, b0); i1, j1 = cell(a1, b1)
+        mp.block[i0:i1, j0:j1] = True
+    goal = tuple(args.goal)
+    s, a = api.status()
+    t_end = s['sim_time'] + args.seconds
+    path = None
+    wall0 = time.time()
+    reason = 'time'
+    while True:
+        s, a = api.status()
+        sim_t = s['sim_time']
+        if s.get('verdict') or s.get('phase') != 'flying':
+            reason = 'phase:%s verdict:%s' % (s.get('phase'), s.get('verdict')); break
+        stale = scan(mp, a, sim_t, args.hfly)
+        pos = (a['north'], a['east'])
+        track.append(pos)
+        dgoal = math.hypot(goal[0] - pos[0], goal[1] - pos[1])
+        if dgoal < args.arrive:
+            api.command('goto', north=goal[0], east=goal[1], height=args.hfly, speed=1.5)
+            reason = 'arrived'; break
+        if sim_t >= t_end - 1e-6:
+            break
+        occ = mp.occ()
+        dist = dist_map(occ)
+        blocked = dist <= HARD
+        cost = np.where(dist < SOFT, (SOFT - dist) * 1.2, 0.0).astype(np.float32)
+        cost[~mp.seen] += 0.3
+        ci = cell(*pos)
+        # free the cells around the aircraft so that the search can always start
+        blk = blocked.copy()
+        i, j = ci
+        esc = np.zeros_like(blk); esc[max(i - 3, 0):i + 4, max(j - 3, 0):j + 4] = True
+        blk &= ~(esc & ~occ)
+        blk[i, j] = False
+        t0 = time.time()
+        path, nexp = astar(cost, blk, ci, cell(*goal))
+        tplan = time.time() - t0
+        here_d = float(dist[i, j])
+        if path is None:
+            api.command('hover')
+            print(f't={sim_t:.1f} NO PATH pos=({pos[0]:.1f},{pos[1]:.1f}) nexp={nexp}')
+            reason = 'nopath'; break
+        # lookahead: farthest path point within LA metres with line of sight (clearance >= ~2.5 preferred)
+        tight = dist <= 2.2
+        LA = 11.0
+        acc = 0.0; tgt = None; tgt_acc = 0.0
+        pts = [(c[0] + N0 + 0.5, c[1] + E0 + 0.5) for c in path]
+        for k in range(1, len(pts)):
+            acc += math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+            if acc > LA:
+                break
+            if los(tight, pos, pts[k]) or (acc <= 3.0 and los(blk & occ, pos, pts[k])) or acc <= 1.5:
+                tgt = pts[k]; tgt_acc = acc
+        if tgt is None:
+            tgt = pts[min(1, len(pts) - 1)]; tgt_acc = 1.0
+        if len(pts) <= 2 or dgoal < 1.5:
+            tgt = goal
+        # speed: clearance along the next stretch and distance of known-free path ahead
+        k_end = min(len(path), 14)
+        clr = min(float(dist[c]) for c in path[:k_end])
+        known = 0.0
+        for k in range(1, len(path)):
+            if not mp.seen[path[k]]:
+                break
+            known += 1.0
+            if known > 30:
+                break
+        v = min(args.vmax, 0.8 + 1.0 * clr, math.sqrt(2 * 2.5 * max(known - 2.0, 0.3)))
+        lidar_min = min([o['distance'] for o in a['obstacles']] + [99])
+        if lidar_min < 3.0:
+            v = min(v, 2.0)
+        v = max(v, 1.0)
+        if dgoal < 12:
+            v = min(v, max(1.0, dgoal * 0.6))
+        r = api.command('goto', north=float(tgt[0]), east=float(tgt[1]), height=args.hfly, speed=float(v), step_seconds=args.dt)
+        spd = math.hypot(a['velocity_north'], a['velocity_east'])
+        print(f"t={sim_t:.1f} pos=({pos[0]:.1f},{pos[1]:.1f},{a['height']:.1f}) hdg={a['heading_deg']:.0f} spd={spd:.1f} "
+              f"tgt=({tgt[0]:.1f},{tgt[1]:.1f}) v={v:.1f} clr={clr:.1f} here={here_d:.1f} known={known:.0f} plen={len(path)} "
+              f"nexp={nexp} tp={tplan:.2f} lid={lidar_min:.1f} stale={stale} dg={a['distance_to_goal']:.1f}"
+              + (f" EV={r['events']}" if r.get('events') else ''), flush=True)
+        if r.get('events'):
+            reason = 'event'; break
+    mp.save(mpath)
+    json.dump(track, open(tpath, 'w'))
+    render(mp, track, path, goal, os.path.join(STATE_DIR, 'map.png'), crop=args.crop)
+    s, a = api.status()
+    print('END', reason, 'sim', s['sim_time'], 'wall', round(time.time() - wall0, 1), api.brief(a), a.get('command'))
+
+
+if __name__ == '__main__':
+    main()

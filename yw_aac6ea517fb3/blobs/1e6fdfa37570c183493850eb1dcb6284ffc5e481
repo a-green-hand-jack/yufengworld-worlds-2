@@ -1,0 +1,2 @@
+flight/state/*.npy
+flight/__pycache__/

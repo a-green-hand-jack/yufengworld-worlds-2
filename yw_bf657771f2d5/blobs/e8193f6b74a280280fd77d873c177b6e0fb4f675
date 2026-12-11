@@ -1,0 +1,36 @@
+import json, subprocess, sys, time, math
+def sh(*a):
+    return subprocess.run(a, capture_output=True, text=True).stdout
+def state():
+    return json.loads(sh("ht-role","aircraft"))["aircraft"][0]
+H=3.0; V=float(sys.argv[1]) if len(sys.argv)>1 else 3.0
+LANE=0.0
+log=open("/hutian/repo/tools/nav.jsonl","a")
+last=None
+while True:
+    s=state()
+    log.write(json.dumps(s)+"\n"); log.flush()
+    if s["state"]!="flying" or s["contacts"]: print("stop",s["state"],s["contacts"]); break
+    n,e=s["north"],s["east"]
+    if 285-n<8: break
+    dist={}
+    for o in s["obstacles"]: dist[int(round(o["bearing_deg"]))%360]=o["distance"]
+    def clear(b):  # min distance within +-30 deg of b
+        m=45
+        for k in (-30,0,30):
+            m=min(m,dist.get((b+k)%360,45))
+        return m
+    gb=math.degrees(math.atan2(LANE-e,max(10,min(40,285-n))))  # desired bearing
+    best=None
+    for b in range(-90,91,15):
+        c=min(clear(b), 45)
+        # narrower sector check: own sector only
+        own=dist.get(b%360,45) if b%30==0 else min(dist.get((b-15)%360,45),dist.get((b+15)%360,45))
+        sc=min(c,15)+0.5*min(own,15)-0.25*abs(b-gb)-0.05*abs(e)*abs(b-gb)*0
+        if best is None or sc>best[0]: best=(sc,b,c)
+    sc,b,c=best
+    spd=V if c>10 else max(1.0,V*c/10)
+    vn=spd*math.cos(math.radians(b)); ve=spd*math.sin(math.radians(b))
+    up=max(-1.5,min(1.5,(H-s["height"])*0.8))
+    sh("ht-role","fly","A1","velocity","--north",f"{vn:.2f}","--east",f"{ve:.2f}","--up",f"{up:.2f}","--seconds","1.0")
+    print(round(n,1),round(e,1),"b",b,"c",c,"gb",round(gb),[(k,v) for k,v in sorted(dist.items()) if v<12],flush=True)

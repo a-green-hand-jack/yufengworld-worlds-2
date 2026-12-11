@@ -1,0 +1,45 @@
+import json
+import math
+from pathlib import Path
+
+from fly import role
+
+
+def record(data):
+    with Path('records/landing.jsonl').open('a') as stream:
+        print(json.dumps(data, ensure_ascii=False), file=stream)
+    print(data, flush=True)
+
+
+def land():
+    for attempt in range(5):
+        state = role('aircraft')
+        plane = state['aircraft'][0]
+        record(state)
+        if state['phase'] != 'flying' or plane['distance_to_goal'] > 1.8:
+            raise RuntimeError('Not in landing envelope')
+        if math.hypot(plane['velocity_east'], plane['velocity_north']) <= 0.55:
+            break
+        role('fly', 'A1', 'goto', '--north', plane['goal'][0], '--east', plane['goal'][1],
+             '--height', 3.2, '--speed', 1, '--step-seconds', 0.6)
+    else:
+        raise RuntimeError('Not settled')
+    result = role('fly', 'A1', 'land', '--step-seconds', 0.5)
+    for step in range(30):
+        record(result)
+        if result.get('verdict') or result['phase'] != 'flying':
+            break
+        state = role('aircraft')
+        record(state)
+        result = role('step', '--seconds', 0.5)
+    else:
+        raise RuntimeError('Landing did not conclude')
+    final = role('aircraft')
+    record(final)
+    Path('records/verdict.json').write_text(json.dumps(final, ensure_ascii=False, indent=2) + '\n')
+    with Path('复盘.md').open('a') as report:
+        print(f"\n环境终态（`records/verdict.json`）：t={final['sim_time']} s，裁决 `{final['verdict']}`。", file=report)
+
+
+if __name__ == '__main__':
+    land()

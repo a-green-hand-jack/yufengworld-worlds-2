@@ -1,0 +1,105 @@
+"""Path follow known street waypoints, then explore toward the goal choosing open sectors; logs + camera."""
+import json, math, sys, time, urllib.request
+import numpy as np
+import fc
+
+spec = json.loads(sys.argv[1])
+WPS = [np.array(w, float) for w in spec["wps"]]
+H = spec["height"]; V = spec["speed"]; GOAL = np.array(spec.get("goal", [215.0, 66.0]))
+TMAX = spec.get("wall", 400)
+log = open(spec.get("log", "/tmp/w/fly2.jsonl"), "a")
+cam_every = spec.get("cam_every", 2.0)
+
+
+def sectors(a, hmin):
+    s = {}
+    for o in a["obstacles"]:
+        if o["rises_to"] >= hmin and o["distance"] > 1.0:
+            s[int(o["bearing_deg"]) % 360] = o["distance"]
+    return s
+
+
+def unit(b):
+    return np.array([math.cos(math.radians(b)), math.sin(math.radians(b))])
+
+
+def bearing(v):
+    return math.degrees(math.atan2(v[1], v[0])) % 360
+
+
+def lateral_push(s, dirb, safe=6.0):
+    """push away from close obstacles in sectors not straight ahead/behind"""
+    push = np.zeros(2)
+    for b, d in s.items():
+        if d < safe:
+            push -= unit(b) * (safe - d) / safe
+    return push
+
+
+def shot(a, look_b, tag):
+    yaw = ((look_b - a["heading_deg"] + 180) % 360) - 180
+    yaw = max(-90, min(90, yaw))
+    try:
+        fc.ask("/member/gimbal", {"aircraft": "A1", "yaw_deg": yaw, "pitch_deg": 0})
+        req = urllib.request.Request(fc.URL + "/member/camera/A1.jpg", headers={"Authorization": "Bearer " + fc.TOK})
+        with fc._op.open(req, timeout=10) as r:
+            open("/tmp/w/cam_%s.jpg" % tag, "wb").write(r.read())
+    except Exception as e:
+        print("cam", e)
+
+
+t0 = time.time(); last_cam = 0; k = 0
+mode = "path"; wi = 0; explore_b = None
+while time.time() - t0 < TMAX:
+    a = fc.a1()
+    if a["phase"] != "flying" or a["state"] == "crashed" or abs(a["roll_deg"]) > 70 or a.get("arrived"):
+        print("END", fc.line(a), a["phase"], a["verdict"]); break
+    p = np.array([a["north"], a["east"]])
+    s = sectors(a, a["height"] - 1.5)
+    if mode == "path":
+        tgt = WPS[wi]
+        d = tgt - p
+        if np.linalg.norm(d) < 2.5:
+            wi += 1
+            if wi >= len(WPS):
+                mode = spec.get("after", "explore"); print("path done", fc.line(a))
+                if mode == "stop":
+                    fc.cmd("hover"); break
+                continue
+            tgt = WPS[wi]; d = tgt - p
+        dirb = bearing(d)
+        v = d / np.linalg.norm(d) * min(V, 0.8 * np.linalg.norm(d) + 0.8)
+        v = v + lateral_push(s, dirb, 4.0) * 1.5
+    else:
+        g = GOAL - p
+        gb = bearing(g)
+        # open sectors: distance > 14 (or absent)
+        cands = []
+        for b in range(0, 360, 30):
+            dist = s.get(b, 99.0)
+            if dist > 12.0:
+                diff = abs(((b - gb + 180) % 360) - 180)
+                hyst = 0 if explore_b is None or b != explore_b else -25
+                cands.append((diff + hyst, b))
+        if cands:
+            explore_b = min(cands)[1]
+        v = unit(explore_b if explore_b is not None else gb) * V
+        v = v + lateral_push(s, explore_b, 4.5) * 2.0
+        if np.linalg.norm(g) < 4:
+            fc.cmd("hover"); print("near goal", fc.line(a)); break
+    up = max(-1.2, min(1.2, (H - a["height"]) * 0.8))
+    cu = a.get("clearance_up_m")
+    if cu is not None and cu < 1.5:
+        up = -0.6 if a["height"] > 2.2 else 0.0; v = v * 0.5
+    sp = np.linalg.norm(v)
+    if sp > V: v = v / sp * V
+    fc.cmd("velocity", north=float(v[0]), east=float(v[1]), up=float(up), seconds=1.0)
+    rec = {k2: a[k2] for k2 in ("sim_time", "north", "east", "height", "velocity_north", "velocity_east",
+                                "heading_deg", "obstacles", "clearance_up_m", "clearance_down_m", "contacts")}
+    rec.update(mode=mode, cmd=[float(v[0]), float(v[1]), up])
+    log.write(json.dumps(rec) + "\n"); log.flush()
+    if a["sim_time"] - last_cam > cam_every:
+        last_cam = a["sim_time"]; k += 1
+        shot(a, bearing(v), "%03d_%d_%d" % (k, round(a["north"]), round(a["east"])))
+    time.sleep(0.1)
+print(fc.line(fc.a1()))

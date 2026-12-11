@@ -1,0 +1,13 @@
+# A1 flight notes (pilot-a)
+
+## Episode 1 (reconnaissance, ended by the 270 s time limit, no verdict recorded)
+Observed by me in flight (depth camera + JPEG, noisy telemetry):
+- Canopy ceiling ~8-10 m; trunks everywhere; flying band 4-5.5 m.
+- G1 (orange frame): posts ~(35.6, 24.1) and (32.5, 28.4); centre ~(33.5, 26.1), opening ~3.3-7 m high; pass bearing ~36 deg. Passed it at 5.2 m.
+- G2 (yellow frame): posts ~(251.7, 5.2) and ~(247.3, 2.8); centre ~(249.5, 4.0), opening ~2.7-6.7 m; normal bearing ~119/299 deg.
+- Clear route flown at 4.5 m: (38,29)->(60,22)->(95,8)->(122,6)->(152,5)->(182,3)->(212,7)->(250,8).
+- Ended upside down at (251.4, 4.7) after a 7 m/s path crossed the G2 plane at ~55 deg off-normal (clipped the frame); episode then ended at 270 s.
+- Depth frames taken during manoeuvres (camera interval 1.2 s) are stale: scan only when settled.
+
+## Episode 2
+Automated script `run2.py` (job on local-compute).

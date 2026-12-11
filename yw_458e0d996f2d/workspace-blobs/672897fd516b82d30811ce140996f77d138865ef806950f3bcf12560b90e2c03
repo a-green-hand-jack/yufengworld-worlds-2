@@ -1,0 +1,73 @@
+import argparse
+import csv
+import json
+import subprocess
+from pathlib import Path
+
+import numpy as np
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)]))
+
+
+def camera(index, heading, directory):
+    yaw = np.clip((180 - heading) % 360 - 180, -90, 90)
+    base = directory / f'view-{index}'
+    role('camera', 'A1', '--pitch', 0, '--yaw', yaw, '--output', base.with_suffix('.jpg'),
+         '--depth', base.with_suffix('.npy'))
+    depth = np.load(base.with_suffix('.npy'))
+    print('depth horizon (m, left to right):', depth[180, 32::64].round(1), flush=True)
+
+
+def flight(start, end, directory):
+    targets = [(4, 4), (12, 4), (12, -4), (20, -4), (20, 4), (28, 4),
+               (28, -4), (36, -4), (40, 0)]
+    directory.mkdir(exist_ok=True, parents=True)
+    report = directory / 'telemetry.csv'
+    with report.open('a', buffering=1) as stream:
+        record = csv.writer(stream)
+        if not stream.tell():
+            record.writerow(('time', 'target', 'north', 'east', 'height', 'vn', 've', 'vu',
+                             'speed', 'goal_distance', 'battery', 'contacts', 'north_range'))
+        for index in range(start, end + 1):
+            for sample in range(70):
+                state = role('aircraft')
+                plane = state['aircraft'][0]
+                position = np.array([plane['north'], plane['east']])
+                velocity = np.array([plane['velocity_north'], plane['velocity_east']])
+                error = targets[index] - position
+                speed = np.linalg.norm([*velocity, plane['velocity_up']])
+                record.writerow([state['sim_time'], index, *position, plane['height'], *velocity,
+                                 plane['velocity_up'], round(speed, 3), plane['distance_to_goal'],
+                                 plane['battery_percent'], len(plane['contacts']),
+                                 next((item['distance'] for item in plane['obstacles']
+                                       if item['bearing_deg'] == 0), None)])
+                if state['verdict'] or plane['state'] != 'flying' or state['sim_time'] > 103:
+                    raise SystemExit(state)
+                if speed > 5 or not 1 < plane['height'] < 5.5:
+                    raise SystemExit(('check envelope', plane))
+                if sample == 0 and index in (1, 3, 5, 7, 8):
+                    camera(index, plane['heading_deg'], directory)
+                if sample % 4 == 0:
+                    print(index, state['sim_time'], position, velocity, plane['height'], flush=True)
+                if np.linalg.norm(error) <= (0.38 if index == 8 else 0.65) and np.linalg.norm(velocity) < (0.22 if index == 8 else 1.1):
+                    print('reached', index, state['sim_time'], position, velocity, flush=True)
+                    break
+                desired = 0.95 * error - 0.25 * velocity
+                desired *= min(1.0, 2.5 / max(0.01, np.linalg.norm(desired)))
+                vertical = np.clip((3 - plane['height']) * 0.9 - 0.2 * plane['velocity_up'], -0.8, 0.8)
+                role('fly', 'A1', 'velocity', '--north', round(desired[0], 3), '--east',
+                     round(desired[1], 3), '--up', round(vertical, 3), '--seconds', 1,
+                     '--step-seconds', 0.5)
+            else:
+                raise SystemExit('Waypoint not converged; inspect telemetry before advancing')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('start', type=int)
+    parser.add_argument('end', type=int)
+    parser.add_argument('directory', type=Path)
+    args = parser.parse_args()
+    flight(args.start, args.end, args.directory)

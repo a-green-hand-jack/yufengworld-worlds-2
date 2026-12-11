@@ -1,0 +1,46 @@
+"""Thin client for the airspace gateway (same routes as ht-role)."""
+import json, os, subprocess, time, urllib.request, urllib.error
+
+_URL = None
+def url():
+    global _URL
+    if _URL is None:
+        _URL = os.environ.get('AIRSPACE_URL') or subprocess.check_output(['ht-resource', 'url', 'airspace']).decode().strip()
+    return _URL.rstrip('/')
+
+_opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+def ask_raw(path, body=None, timeout=20, tries=40):
+    global _URL
+    for k in range(tries):
+        req = urllib.request.Request(url() + path, data=None if body is None else json.dumps(body).encode(),
+            headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''), 'Content-Type': 'application/json'})
+        try:
+            with _opener.open(req, timeout=timeout) as a:
+                return a.read(), {k.lower(): v for k, v in a.headers.items()}
+        except urllib.error.HTTPError as e:
+            raise RuntimeError(f'{e.code}: {e.read().decode("utf-8","replace")[:300]}') from None
+        except (OSError, urllib.error.URLError) as e:
+            # the gateway address can change between generations: resolve it again and retry
+            if k == tries - 1: raise
+            time.sleep(0.5 if k < 6 else 3.0); _URL = None
+
+def ask(path, body=None):
+    return json.loads(ask_raw(path, body)[0])
+
+def status():
+    return ask('/member/status')
+def ac():
+    s = status(); a = s['aircraft'][0]; a['sim_time'] = s['sim_time']; a['phase'] = s['phase']; a['verdict'] = s['verdict']; a['gstep'] = s['step']
+    return a
+def cmd(action, **kw):
+    b = {'aircraft': 'A1', 'action': action}; b.update(kw)
+    return ask('/member/command', b)
+def depth():
+    import numpy as np
+    raw, h = ask_raw('/member/camera/A1.depth')
+    return np.frombuffer(raw, '<f4').reshape(int(h['x-depth-height']), int(h['x-depth-width'])), float(h.get('x-sim-time', 'nan'))
+def gimbal(pitch=None, yaw=None):
+    b = {'aircraft': 'A1'}
+    if pitch is not None: b['pitch_deg'] = pitch
+    if yaw is not None: b['yaw_deg'] = yaw
+    return ask('/member/gimbal', b)

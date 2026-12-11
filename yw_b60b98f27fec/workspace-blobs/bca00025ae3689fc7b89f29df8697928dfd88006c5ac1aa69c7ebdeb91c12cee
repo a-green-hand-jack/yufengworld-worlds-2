@@ -1,0 +1,13 @@
+import air, json, time, sys
+log = open('/hutian/repo/logs/e1d_log.jsonl', 'a')
+landed = False
+t0 = time.time()
+while time.time() - t0 < 100:
+    s = air.status(); log.write(json.dumps(s) + '\n')
+    ob = {int(o['bearing_deg']): o['distance'] for o in s['obstacles']}
+    print(s['sim_time'], round(s['north'], 1), round(s['east'], 1), s['height'], 'v', s['velocity_north'], s['velocity_east'], s['velocity_up'], 'ob0/180', ob.get(0), ob.get(180), s['command']['status'], s['state'], s['distance_to_goal'], s['arrived'], flush=True)
+    if s['phase'] != 'flying' or s['verdict']: print(json.dumps({k: s[k] for k in ('phase', 'verdict', 'state', 'arrived')})); break
+    if not landed and s['command']['status'] != 'running':
+        print(air.cmd('land')); landed = True
+    time.sleep(0.5)
+print(json.dumps(air.ask('/member/status'))[-600:])

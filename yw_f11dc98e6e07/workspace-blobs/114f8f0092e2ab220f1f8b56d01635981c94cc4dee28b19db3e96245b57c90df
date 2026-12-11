@@ -1,0 +1,267 @@
+"""Closed-loop flight of A1 under the canopy: occupancy grid from depth camera and
+lidar sectors, A* replanning towards the goal (unknown counts as free), velocity
+pursuit of the path, explicit lockstep stepping."""
+import heapq
+import json
+import math
+import os
+import subprocess
+import sys
+import time
+
+import numpy as np
+
+NAME = "A1"
+GOAL = (285.0, 0.0)
+RES = 1.0
+N0, N1, E0, E1 = -60.0, 340.0, -220.0, 220.0
+NR, NE = int((N1 - N0) / RES), int((E1 - E0) / RES)
+FX, CX, CY = 160.0, 160.0, 90.0
+STEP = float(os.environ.get("STEP", "0.4"))
+SPEED = float(os.environ.get("SPEED", "3.0"))
+AGL = 3.0
+WORK = "/tmp/w"
+LOG = open(f"{WORK}/log.txt", "a")
+
+logodds = np.zeros((NR, NE), np.float32)
+if os.path.exists(f"{WORK}/map.npy"):
+    logodds = np.load(f"{WORK}/map.npy")
+
+
+def sh(*args):
+    out = subprocess.run(["ht-role", *args], capture_output=True, text=True)
+    try:
+        return json.loads(out.stdout)
+    except Exception:
+        return {"raw": out.stdout + out.stderr}
+
+
+def cell(n, e):
+    return int((n - N0) / RES), int((e - E0) / RES)
+
+
+def inside(i, j):
+    return 0 <= i < NR and 0 <= j < NE
+
+
+def mark_ray(n, e, b_deg, dist, hit, carve_to):
+    b = math.radians(b_deg)
+    cn, ce = math.cos(b), math.sin(b)
+    r = 0.5
+    while r < carve_to:
+        i, j = cell(n + cn * r, e + ce * r)
+        if inside(i, j):
+            logodds[i, j] = max(-2.0, logodds[i, j] - 0.3)
+        r += RES * 0.7
+    if hit:
+        i, j = cell(n + cn * dist, e + ce * dist)
+        if inside(i, j):
+            logodds[i, j] = min(4.0, logodds[i, j] + 1.2)
+
+
+def integrate_depth(a, depth, cam_yaw, cam_pitch):
+    hdg = math.radians(a["heading_deg"])
+    roll, pitch = math.radians(a["roll_deg"]), math.radians(a["pitch_deg"])
+    gy, gp = math.radians(cam_yaw), math.radians(cam_pitch)
+    vs, us = np.mgrid[0:180:3, 0:320:3]
+    z = depth[vs, us].astype(np.float64)
+    f = np.ones_like(z)
+    r = (us - CX) / FX
+    u = -(vs - CX * 0 - CY) / FX
+    # gimbal pitch then yaw, body roll, pitch, then heading
+    f, u = f * math.cos(gp) - u * math.sin(gp), f * math.sin(gp) + u * math.cos(gp)
+    f, r = f * math.cos(gy) - r * math.sin(gy), f * math.sin(gy) + r * math.cos(gy)
+    r, u = r * math.cos(roll) + u * math.sin(roll), -r * math.sin(roll) + u * math.cos(roll)
+    f, u = f * math.cos(pitch) - u * math.sin(pitch), f * math.sin(pitch) + u * math.cos(pitch)
+    pn = f * math.cos(hdg) - r * math.sin(hdg)
+    pe = f * math.sin(hdg) + r * math.cos(hdg)
+    agl = a["agl_m"] if a["agl_m"] is not None else a["height"]
+    hz = agl + z * u
+    dn, de = z * pn, z * pe
+    hd = np.hypot(dn, de)
+    valid = (z > 0.3) & (z < 24.0)
+    obst = valid & (hz > 0.9) & (hz < 6.5)
+    n0, e0 = a["north"], a["east"]
+    # free carving per sampled column
+    col_bear = np.degrees(np.arctan2(pe[0], pn[0]))
+    for k in range(0, us.shape[1], 2):
+        ob = obst[:, k]
+        vk = valid[:, k]
+        b = float(col_bear[k])
+        if ob.any():
+            d = float(hd[ob, k].min())
+            mark_ray(n0, e0, b, d, False, max(0.0, d - 1.5))
+        elif vk.any():
+            mark_ray(n0, e0, b, 0, False, min(15.0, float(hd[vk, k].max()) - 1.0))
+        else:
+            mark_ray(n0, e0, b, 0, False, 12.0)
+    ii = ((n0 + dn[obst] - N0) / RES).astype(int)
+    jj = ((e0 + de[obst] - E0) / RES).astype(int)
+    ok = (ii >= 0) & (ii < NR) & (jj >= 0) & (jj < NE)
+    if ok.any():
+        hits = np.zeros((NR, NE), np.float32)
+        np.add.at(hits, (ii[ok], jj[ok]), 0.5)
+        logodds[:] = np.minimum(4.0, logodds + np.minimum(hits, 1.5))
+
+
+def integrate_sectors(a):
+    n, e = a["north"], a["east"]
+    for o in a.get("obstacles", []):
+        if o["rises_to"] is not None and o["rises_to"] < a["height"] - 1.0:
+            continue
+        d = o["distance"]
+        if d < 0.3:
+            continue
+        b = math.radians(o["bearing_deg"])
+        for dd in (-0.5, 0.0, 0.5):
+            i, j = cell(n + math.cos(b) * (d + dd), e + math.sin(b) * (d + dd))
+            if inside(i, j) and dd >= 0:
+                logodds[i, j] = min(4.0, logodds[i, j] + 1.0)
+
+
+def cost_grid():
+    occ = logodds > 0.6
+    hard = occ.copy()
+    for di in (-1, 0, 1):
+        for dj in (-1, 0, 1):
+            hard |= np.roll(np.roll(occ, di, 0), dj, 1)
+    soft = hard.copy()
+    for di in (-2, -1, 0, 1, 2):
+        for dj in (-2, -1, 0, 1, 2):
+            soft |= np.roll(np.roll(hard, di, 0), dj, 1)
+    cost = np.ones((NR, NE), np.float32)
+    cost[soft] = 4.0
+    cost[hard] = np.inf
+    return cost
+
+
+def astar(start, goal, cost):
+    si, sj = start
+    gi, gj = goal
+    cost = cost.copy()
+    for di in range(-1, 2):
+        for dj in range(-1, 2):
+            if inside(si + di, sj + dj) and not np.isfinite(cost[si + di, sj + dj]):
+                cost[si + di, sj + dj] = 20.0
+    c = cost.tolist()
+    g = {start: 0.0}
+    prev = {}
+    h = lambda i, j: math.hypot(i - gi, j - gj)
+    pq = [(h(si, sj), 0.0, start)]
+    nbrs = [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1),
+            (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)]
+    closed = set()
+    while pq:
+        f, gc, u = heapq.heappop(pq)
+        if u in closed:
+            continue
+        closed.add(u)
+        if u == goal:
+            path = [u]
+            while u in prev:
+                u = prev[u]
+                path.append(u)
+            return path[::-1]
+        ui, uj = u
+        for di, dj, w in nbrs:
+            vi, vj = ui + di, uj + dj
+            if not (0 <= vi < NR and 0 <= vj < NE):
+                continue
+            cv = c[vi][vj]
+            if cv == math.inf:
+                continue
+            ng = gc + w * cv
+            v = (vi, vj)
+            if ng < g.get(v, 1e18):
+                g[v] = ng
+                prev[v] = u
+                heapq.heappush(pq, (ng + h(vi, vj), ng, v))
+    return None
+
+
+def log(*x):
+    s = " ".join(str(v) for v in x)
+    LOG.write(s + "\n")
+    LOG.flush()
+    print(s, flush=True)
+
+
+def main():
+    max_iter = int(sys.argv[1]) if len(sys.argv) > 1 else 10000
+    sweep = [0, -55, 0, 55]
+    it = 0
+    path = None
+    while it < max_iter:
+        it += 1
+        st = sh("aircraft", NAME)
+        a = st["aircraft"][0]
+        t = st["sim_time"]
+        if st.get("verdict") or a["arrived"] or st.get("phase") not in ("flying", None):
+            log("END", json.dumps(st)[:800])
+            break
+        n, e = a["north"], a["east"]
+        dgoal = math.hypot(GOAL[0] - n, GOAL[1] - e)
+        # path
+        cost = cost_grid()
+        path = astar(cell(n, e), cell(*GOAL), cost)
+        if path is None:
+            log("NOPATH", t)
+            tgt = GOAL
+        else:
+            pts = [(N0 + (i + 0.5) * RES, E0 + (j + 0.5) * RES) for i, j in path]
+            look = 4.0
+            tgt = pts[-1]
+            acc = 0.0
+            for k in range(1, len(pts)):
+                acc += math.hypot(pts[k][0] - pts[k - 1][0], pts[k][1] - pts[k - 1][1])
+                if acc >= look:
+                    tgt = pts[k]
+                    break
+            if len(pts) < 4:
+                tgt = GOAL
+        dn, de = tgt[0] - n, tgt[1] - e
+        dist = math.hypot(dn, de) or 1e-6
+        spd = SPEED
+        if path is not None:
+            # slow down where the path is near obstacles
+            near = sum(1 for (i, j) in path[:6] if cost[i, j] > 1.5)
+            if near:
+                spd = min(spd, 2.0)
+        if dgoal < 8:
+            spd = min(spd, max(0.6, dgoal * 0.4))
+        if dgoal < 1.2 and math.hypot(a["velocity_north"], a["velocity_east"]) < 0.6:
+            log("LAND", t, n, e)
+            r = sh("fly", NAME, "land", "--step-seconds", "4")
+            log(json.dumps(r)[:600])
+            continue
+        vn, ve = dn / dist * spd, de / dist * spd
+        if dgoal < 8:
+            vn, ve = (GOAL[0] - n) * 0.4, (GOAL[1] - e) * 0.4
+        agl = a["agl_m"] or a["height"]
+        tgt_agl = AGL
+        cu = a.get("clearance_up_m")
+        if cu is not None and cu < 2.0:
+            tgt_agl = agl - (2.0 - cu)
+        up = max(-1.0, min(1.0, 0.8 * (tgt_agl - agl)))
+        travel = math.degrees(math.atan2(ve, vn))
+        rel = (travel - a["heading_deg"] + 540) % 360 - 180
+        cy = max(-90, min(90, rel + sweep[it % 4]))
+        cam = sh("camera", NAME, "--pitch", "0", "--yaw", f"{cy:.1f}", "--depth", f"{WORK}/d.npy")
+        try:
+            depth = np.load(f"{WORK}/d.npy")
+            integrate_depth(a, depth, cam.get("camera_yaw_deg", cy), cam.get("camera_pitch_deg", 0.0))
+        except Exception as ex:
+            log("depth err", ex)
+        r = sh("fly", NAME, "velocity", "--north", f"{vn:.2f}", "--east", f"{ve:.2f}",
+               "--up", f"{up:.2f}", "--seconds", "1.5", "--step-seconds", str(STEP))
+        ev = [x.get("text") for x in r.get("events", [])] if isinstance(r, dict) else r
+        log(f"t={t:.1f} n={n:.1f} e={e:.1f} h={a['height']:.1f} agl={agl:.1f} cu={cu} hd={a['heading_deg']:.0f} "
+            f"tgt=({tgt[0]:.0f},{tgt[1]:.0f}) v=({vn:.1f},{ve:.1f}) dg={dgoal:.0f} plen={len(path) if path else None} "
+            f"bat={a['battery_percent']:.0f} contacts={a['contacts']} ev={ev}")
+        if it % 10 == 0:
+            np.save(f"{WORK}/map.npy", logodds)
+    np.save(f"{WORK}/map.npy", logodds)
+
+
+if __name__ == "__main__":
+    main()

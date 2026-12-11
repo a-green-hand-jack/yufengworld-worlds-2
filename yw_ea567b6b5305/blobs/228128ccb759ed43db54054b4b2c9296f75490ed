@@ -1,0 +1,17 @@
+"""ASCII top-down map of accumulated points: north up, east right. Cell char = obstacle max height band in hmin..hmax."""
+import numpy as np, sys
+P = np.load('/hutian/repo/logs/map_points.npy')
+n0, n1, e0, e1 = [float(v) for v in sys.argv[1:5]]
+res = float(sys.argv[5]) if len(sys.argv) > 5 else 1.0
+hlo, hhi = (float(sys.argv[6]), float(sys.argv[7])) if len(sys.argv) > 7 else (0.6, 6.0)
+rmax = float(sys.argv[8]) if len(sys.argv) > 8 else 30.0
+m = (P[:, 2] > hlo) & (P[:, 2] < hhi) & (P[:, 3] < rmax)
+Q = P[m]
+nr = int((n1 - n0) / res); nc = int((e1 - e0) / res)
+cnt = np.zeros((nr, nc), int)
+i = ((Q[:, 0] - n0) / res).astype(int); j = ((Q[:, 1] - e0) / res).astype(int)
+k = (i >= 0) & (i < nr) & (j >= 0) & (j < nc)
+np.add.at(cnt, (i[k], j[k]), 1)
+print('      ' + ''.join(('|' if (e0 + c * res) % 10 == 0 else ' ') for c in range(nc)), ' east', e0, '..', e1)
+for r in range(nr - 1, -1, -1):
+    print('%6.0f ' % (n0 + r * res) + ''.join('#' if c > 3 else ('+' if c > 0 else '.') for c in cnt[r]))

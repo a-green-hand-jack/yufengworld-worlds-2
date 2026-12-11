@@ -1,0 +1,15 @@
+{"step": {"sim_time": 0.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 0.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 0.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 0.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 0.0, "phase": "flying", "events": [], "waiting_for": ["pilot-a"]}, "tracks": {"sim_time": 0.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 0.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 0.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 1.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 1.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 1.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 1.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 2.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 2.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 2.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 2.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 3.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 3.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 3.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 3.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 4.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 4.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 4.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 4.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 5.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 5.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 5.5, "phase": "flying", "events": []}, "tracks": {"sim_time": 5.5, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}
+{"step": {"sim_time": 6.0, "phase": "flying", "events": []}, "tracks": {"sim_time": 6.0, "phase": "flying", "stations": {"tower-north": []}, "verdict": null}}

@@ -1,0 +1,25 @@
+"""Clearance of the planned route against the published obstacle boxes."""
+import json, sys
+import numpy as np
+
+flight = json.load(open(sys.argv[1]))
+H = 5.0
+ROUTE = [(0, -66), (0, 22), (55, 22), (110, 22), (110, 66), (110, -66),
+         (165, -66), (165, -22), (220, -22), (220, 66)]
+
+def clearance(p, o):
+    """Horizontal distance from point p to box o if the box spans height H (+-1.5 m), else inf."""
+    if not (o["bottom"] - 1.5 < H < o["top"] + 1.5):
+        return np.inf
+    dn = max(o["north"][0] - p[0], 0, p[0] - o["north"][1])
+    de = max(o["east"][0] - p[1], 0, p[1] - o["east"][1])
+    return float(np.hypot(dn, de))
+
+total = 0.0
+for a, b in zip(ROUTE, ROUTE[1:]):
+    a, b = np.array(a, float), np.array(b, float)
+    L = np.linalg.norm(b - a); total += L
+    pts = [a + (b - a) * t for t in np.linspace(0, 1, int(L * 4) + 1)]
+    m = min(clearance(p, o) for p in pts for o in flight["obstacles"])
+    print(f"{tuple(a)} -> {tuple(b)}  len {L:6.1f}  min clearance {m:.2f} m")
+print("total", total)

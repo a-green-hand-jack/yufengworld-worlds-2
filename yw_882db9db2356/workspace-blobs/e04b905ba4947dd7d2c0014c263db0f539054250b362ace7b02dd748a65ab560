@@ -1,0 +1,17 @@
+#!/usr/bin/env python3
+"""Bearing/elevation of camera pixels. usage: ray.py HEADING PITCH ROLL CAM_PITCH CAM_YAW u,v ..."""
+import sys
+import numpy as np
+hdg, pit, rol, cp, cy = map(float, sys.argv[1:6])
+r = np.radians
+def rz(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+def ry(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+def rx(a):
+    c, s = np.cos(a), np.sin(a); return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+R = rz(r(hdg)) @ ry(r(pit)) @ rx(r(rol)) @ rz(r(cy)) @ ry(r(cp))
+for a in sys.argv[6:]:
+    u, v = map(float, a.split(","))
+    ray = R @ np.array([1.0, (u - 320) / 320, (v - 180) / 320])
+    print(f"pix {a}: bearing {np.degrees(np.arctan2(ray[1], ray[0])) % 360:.1f} elev {np.degrees(np.arctan2(-ray[2], np.hypot(ray[0], ray[1]))):.1f}")

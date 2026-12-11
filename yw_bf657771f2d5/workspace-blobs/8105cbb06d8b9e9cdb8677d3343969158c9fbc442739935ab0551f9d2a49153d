@@ -1,0 +1,23 @@
+import json, subprocess, sys, time
+def sh(*a):
+    r = subprocess.run(a, capture_output=True, text=True)
+    return r.stdout
+def state():
+    return json.loads(sh("ht-role","aircraft"))["aircraft"][0]
+H=float(sys.argv[1]) if len(sys.argv)>1 else 3.0
+VN=float(sys.argv[2]) if len(sys.argv)>2 else 6.0
+log=open("/hutian/repo/tools/log.jsonl","a")
+ie=0.0
+t0=time.time()
+while True:
+    s=state()
+    log.write(json.dumps({k:s.get(k) for k in("north","east","height","velocity_north","velocity_east","contacts","state","obstacles")})+"\n"); log.flush()
+    if s["state"]!="flying" or s["contacts"]: print("stop",s["state"],s["contacts"]); break
+    dn=285-s["north"]
+    if dn<12: break
+    ie+=-s["east"]*0.3
+    ve=max(-3,min(3,-0.6*s["east"]+0.2*ie-0.5*s["velocity_east"]*0))
+    vn=min(VN,max(2,dn*0.5))
+    up=max(-1.5,min(1.5,(H-s["height"])*0.8))
+    sh("ht-role","fly","A1","velocity","--north",str(vn),"--east",str(ve),"--up",str(up),"--seconds","1.5")
+    print(round(s["north"],1),round(s["east"],1),round(s["height"],1),s["velocity_north"],s["velocity_east"],[ (o["bearing_deg"],o["distance"]) for o in s["obstacles"] if o["distance"]<12],flush=True)

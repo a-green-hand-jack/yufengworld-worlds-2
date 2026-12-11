@@ -1,0 +1,202 @@
+#!/opt/hutian/venv/bin/python
+"""Reactive mapping navigator for A1: sector-lidar occupancy grid + optimistic A* replanning."""
+import sys, io, json, math, time, heapq, contextlib
+import numpy as np
+from hutian.repo_graph.worker_cli import main as _main
+
+def call(*argv):
+    old = sys.argv
+    sys.argv = ['ht-role', *argv]
+    buf = io.StringIO()
+    try:
+        with contextlib.redirect_stdout(buf):
+            try:
+                _main()
+            except SystemExit:
+                pass
+    finally:
+        sys.argv = old
+    try:
+        return json.loads(buf.getvalue())
+    except Exception:
+        return {'raw': buf.getvalue()}
+
+GOAL = (300.0, 26.0)
+N0, E0 = -40, -160          # grid origin
+NN, NE = 400, 320           # 1 m cells
+grid = np.zeros((NN, NE), np.int8)   # >0 occupied, <0 free, 0 unknown
+visits = np.zeros((NN, NE), np.float32)
+ALT = 3.0
+LOG = open('/hutian/repo/flight_log.jsonl', 'a')
+
+def cell(n, e):
+    return int(round(n - N0)), int(round(e - E0))
+
+def inb(i, j):
+    return 0 <= i < NN and 0 <= j < NE
+
+def update(n, e, h, obstacles):
+    seen = {round(o['bearing_deg']) % 360: o for o in obstacles}
+    for b in range(0, 360, 30):
+        o = seen.get(b)
+        d = 26.0
+        hit = False
+        if o is not None and o['rises_to'] >= h - 1.5:
+            d = o['distance']; hit = True
+        elif o is not None:
+            d = min(26.0, o['distance'])   # low obstacle: only trust free up to it
+        fr = min(d - 1.0, 24.0)
+        for db in range(-12, 13, 4):
+            a = math.radians(b + db)
+            ca, sa = math.cos(a), math.sin(a)
+            r = 0.0
+            while r < fr:
+                i, j = cell(n + r * ca, e + r * sa)
+                if inb(i, j) and grid[i, j] > -3:
+                    grid[i, j] -= 1
+                r += 0.7
+        if hit:
+            for db in range(-10, 11, 2):
+                a = math.radians(b + db)
+                i, j = cell(n + d * math.cos(a), e + d * math.sin(a))
+                if inb(i, j):
+                    grid[i, j] = min(4, max(grid[i, j], 0) + 2)
+
+def inflate(occ, k):
+    out = occ.copy()
+    for _ in range(k):
+        o = out.copy()
+        o[1:, :] |= out[:-1, :]; o[:-1, :] |= out[1:, :]
+        o[:, 1:] |= out[:, :-1]; o[:, :-1] |= out[:, 1:]
+        o[1:, 1:] |= out[:-1, :-1]; o[:-1, :-1] |= out[1:, 1:]
+        o[1:, :-1] |= out[:-1, 1:]; o[:-1, 1:] |= out[1:, :-1]
+        out = o
+    return out
+
+NB = [(1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)]
+
+def plan(n, e):
+    occ = grid > 0
+    hard = inflate(occ, 2)
+    soft = inflate(hard, 2)
+    s = cell(n, e); g = cell(*GOAL)
+    hard[max(0, s[0]-2):s[0]+3, max(0, s[1]-2):s[1]+3] &= occ[max(0, s[0]-2):s[0]+3, max(0, s[1]-2):s[1]+3]
+    hard[g] = False
+    cost = 1.0 + 3.0 * soft + 0.6 * (grid == 0) + np.minimum(visits, 3.0) * 0.0
+    openh = [(0.0, 0.0, s)]
+    came = {s: None}
+    gs = {s: 0.0}
+    it = 0
+    while openh:
+        f, gc, c = heapq.heappop(openh)
+        if c == g:
+            break
+        if gc > gs.get(c, 1e18):
+            continue
+        it += 1
+        if it > 150000:
+            return None
+        for di, dj, w in NB:
+            ni, nj = c[0] + di, c[1] + dj
+            if not inb(ni, nj) or hard[ni, nj]:
+                continue
+            ng = gc + w * cost[ni, nj]
+            if ng < gs.get((ni, nj), 1e18):
+                gs[(ni, nj)] = ng
+                came[(ni, nj)] = c
+                hh = math.hypot(g[0] - ni, g[1] - nj)
+                heapq.heappush(openh, (ng + 1.3 * hh, ng, (ni, nj)))
+    else:
+        return None
+    path = []
+    c = g
+    while c is not None:
+        path.append((c[0] + N0, c[1] + E0))
+        c = came[c]
+    path.reverse()
+    return path
+
+def los(n, e, p):
+    d = math.hypot(p[0] - n, p[1] - e)
+    k = max(1, int(d / 0.5))
+    for t in range(1, k + 1):
+        i, j = cell(n + (p[0] - n) * t / k, e + (p[1] - e) * t / k)
+        if not inb(i, j):
+            return False
+        sl = grid[max(0, i-1):i+2, max(0, j-1):j+2]
+        if (sl > 0).any():
+            return False
+    return True
+
+def sector_dist(obst, bearing, h):
+    m = 26.0
+    for o in obst:
+        if o['rises_to'] < h - 1.5:
+            continue
+        db = abs((o['bearing_deg'] - bearing + 180) % 360 - 180)
+        if db <= 32:
+            m = min(m, o['distance'])
+    return m
+
+landing = False
+t_wall0 = time.time()
+while True:
+    st = call('aircraft')
+    if 'aircraft' not in st:
+        print('bad', st, flush=True); time.sleep(0.3); continue
+    a = st['aircraft'][0]
+    n, e, h = a['north'], a['east'], a['height']
+    obst = a.get('obstacles') or []
+    if st.get('verdict') or st.get('phase') != 'flying':
+        print('END', st.get('phase'), st.get('verdict'), flush=True)
+        LOG.write(json.dumps(st) + '\n'); LOG.flush()
+        break
+    dg = math.hypot(GOAL[0] - n, GOAL[1] - e)
+    if a.get('arrived'):
+        print('ARRIVED', flush=True); break
+    if landing or (dg < 1.2 and math.hypot(a['velocity_north'], a['velocity_east']) < 1.0):
+        if not landing or a['state'] != 'landed' and (a.get('command') or {}).get('action') != 'land':
+            print('LAND', call('fly', 'A1', 'land'), flush=True)
+        landing = True
+        time.sleep(0.5)
+        continue
+    update(n, e, h, obst)
+    i, j = cell(n, e)
+    if inb(i, j):
+        visits[i, j] += 1
+    path = plan(n, e)
+    if not path:
+        # no route under current beliefs: forget soft evidence and hover
+        grid[grid > 0] -= 1
+        call('fly', 'A1', 'velocity', '--north', '0', '--east', '0', '--up', '0', '--seconds', '1')
+        print('NOPATH', st['sim_time'], round(n, 1), round(e, 1), flush=True)
+        continue
+    # lookahead: furthest path point within 10 m with line of sight
+    tgt = path[min(len(path) - 1, 2)]
+    for p in path[1:]:
+        if math.hypot(p[0] - n, p[1] - e) > 10.0:
+            break
+        if los(n, e, p):
+            tgt = p
+    if dg < 6:
+        tgt = GOAL if los(n, e, GOAL) else tgt
+    dn, de = tgt[0] - n, tgt[1] - e
+    dist = math.hypot(dn, de) or 1e-6
+    brg = math.degrees(math.atan2(de, dn)) % 360
+    front = sector_dist(obst, brg, h)
+    near = min([o['distance'] for o in obst if o['rises_to'] >= h - 1.5] or [26.0])
+    spd = min(6.5, max(1.2, 0.45 * (front - 2.0)), max(1.5, 1.2 * near))
+    spd = min(spd, max(0.6, 1.2 * dg)) if dg < 6 else spd
+    vn, ve = spd * dn / dist, spd * de / dist
+    # repulsion from close obstacles
+    for o in obst:
+        if o['rises_to'] >= h - 1.5 and o['distance'] < 3.0:
+            k = (3.0 - o['distance']) * 1.0
+            ob = math.radians(o['bearing_deg'])
+            vn -= k * math.cos(ob); ve -= k * math.sin(ob)
+    vu = max(-1.0, min(1.0, 0.8 * (ALT - h)))
+    r = call('fly', 'A1', 'velocity', '--north', f'{vn:.2f}', '--east', f'{ve:.2f}', '--up', f'{vu:.2f}', '--seconds', '1.5')
+    rec = {'t': st['sim_time'], 'n': round(n, 2), 'e': round(e, 2), 'h': round(h, 2), 'tgt': tgt, 'v': [round(vn, 2), round(ve, 2)],
+           'front': front, 'near': near, 'dg': round(dg, 1), 'plen': len(path), 'obst': [(o['bearing_deg'], o['distance'], o['rises_to']) for o in obst]}
+    LOG.write(json.dumps(rec) + '\n'); LOG.flush()
+    print(rec['t'], rec['n'], rec['e'], rec['h'], 'tgt', tgt, 'v', rec['v'], 'front', front, 'near', near, 'plen', len(path), flush=True)

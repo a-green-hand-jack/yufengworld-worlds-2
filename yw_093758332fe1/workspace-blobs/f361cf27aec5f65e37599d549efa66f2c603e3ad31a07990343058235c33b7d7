@@ -1,0 +1,22 @@
+import subprocess, json, time, math
+log = open('/hutian/repo/flightlog/telemetry.jsonl', 'a')
+landed_cmd = False
+for i in range(90):
+    out = subprocess.run(['ht-role', 'aircraft'], capture_output=True, text=True).stdout
+    try:
+        d = json.loads(out)
+    except Exception:
+        print(out[:200]); continue
+    log.write(out.strip() + '\n'); log.flush()
+    a = d['aircraft'][0]
+    dist = math.hypot(a['north'] - 310, a['east'] - 28)
+    spd = math.hypot(a['velocity_north'], a['velocity_east'])
+    c = a['command'] or {}
+    print(d['sim_time'], 'N%.1f E%.1f H%.1f spd%.1f dist%.1f' % (a['north'], a['east'], a['height'], spd, dist), a['state'], c.get('action'), c.get('status'), a['arrived'], d['verdict'], flush=True)
+    if d['verdict'] or d['phase'] != 'flying':
+        print(out[-800:]); break
+    if not landed_cmd and c.get('action') == 'path' and (c.get('status') == 'done' or (dist < 1.2 and spd < 0.8)):
+        r = subprocess.run(['ht-role', 'fly', 'A1', 'land'], capture_output=True, text=True)
+        print('LAND', r.stdout[:200], r.stderr[:200], flush=True)
+        landed_cmd = True
+    time.sleep(0.3)

@@ -1,0 +1,178 @@
+"""Closed-loop flight of A1: street canyons -> G1 -> G2 -> moving convoy deck.
+
+Outer position loop over world-frame `velocity` commands, one lockstep tick at a time.
+Usage: python3 fly.py LOGFILE
+"""
+import json
+import math
+import sys
+
+import client
+
+DT = 0.1
+CRUISE_H = 4.8
+VMAX = 7.5
+VGATE = 5.0
+VCORNER = 2.5
+ACC = 2.0
+KC, KI, KZ = 0.9, 0.25, 1.2
+VTOTAL = 8.6
+
+# (north, east) corners of the street route; gates lie on the second and fourth legs
+ROUTE = [(0.0, -78.0), (0.0, -28.0), (180.0, -28.0), (180.0, 28.0), (284.0, 28.0)]
+GATES = [(90.0, -28.0), (210.0, 28.0)]
+
+
+class Flight:
+    def __init__(self, logfile):
+        self.log = open(logfile, 'a')
+        self.goal_hist = []
+        self.read()
+
+    def read(self):
+        s = client.status()
+        a = s['aircraft'][0]
+        self.s, self.a, self.t = s, a, s['sim_time']
+        self.p = (a['north'], a['east'])
+        self.h = a['height']
+        self.v = (a['velocity_north'], a['velocity_east'])
+        self.g = tuple(a['goal'])
+        if not self.goal_hist or self.goal_hist[-1][0] < self.t:
+            self.goal_hist.append((self.t, self.g))
+            self.goal_hist = self.goal_hist[-40:]
+        return a
+
+    def goal_motion(self):
+        """Goal velocity and acceleration by finite differences of its exact reported position."""
+        hist = self.goal_hist
+        if len(hist) < 3:
+            return (0.0, 0.0), (0.0, 0.0)
+        (t0, g0), (t1, g1), (t2, g2) = hist[-3], hist[-2], hist[-1]
+        v1 = tuple((g1[i] - g0[i]) / (t1 - t0) for i in range(2))
+        v2 = tuple((g2[i] - g1[i]) / (t2 - t1) for i in range(2))
+        acc = tuple((v2[i] - v1[i]) / (0.5 * (t2 - t0)) for i in range(2))
+        # v2 is the mean velocity over the last interval: bring it to now
+        vel = tuple(v2[i] + acc[i] * 0.5 * (t2 - t1) for i in range(2))
+        return vel, acc
+
+    def tick(self, vn, ve, vu, note=''):
+        speed = math.hypot(vn, ve)
+        if speed > VTOTAL:
+            vn, ve = vn * VTOTAL / speed, ve * VTOTAL / speed
+        r = client.command('velocity', north=round(vn, 3), east=round(ve, 3), up=round(vu, 3),
+                           seconds=1.0, step_seconds=DT)
+        self.after(r, {'cmd': [vn, ve, vu], 'note': note})
+
+    def after(self, r, extra):
+        a = self.read()
+        row = {'t': self.t, 'p': self.p, 'h': self.h, 'v': self.v, 'vu': a['velocity_up'], 'g': self.g,
+               'state': a['state'], 'roll': a['roll_deg'], 'pitch': a['pitch_deg'], 'agl': a['agl_m'],
+               'dist': a['distance_to_goal'], 'contacts': a['contacts'], 'events': r.get('events'),
+               'phase': self.s.get('phase'), 'batt': a['battery_percent']}
+        row.update(extra)
+        self.log.write(json.dumps(row) + '\n')
+        self.log.flush()
+        if r.get('events'):
+            print(self.t, 'EVENTS', json.dumps(r['events'], ensure_ascii=False), flush=True)
+        if self.s.get('phase') != 'flying':
+            print(self.t, 'PHASE', self.s.get('phase'), json.dumps(self.s.get('verdict'), ensure_ascii=False),
+                  flush=True)
+            raise SystemExit(0)
+
+    def takeoff(self):
+        r = client.command('takeoff', step_seconds=DT)
+        self.after(r, {'note': 'takeoff'})
+        while self.a['command'] and self.a['command'].get('status') == 'running':
+            r = client.step(DT)
+            self.after(r, {'note': 'takeoff'})
+
+    def leg(self, A, B, vend=VCORNER, switch=2.5):
+        L = math.hypot(B[0] - A[0], B[1] - A[1])
+        tn, te = (B[0] - A[0]) / L, (B[1] - A[1]) / L
+        integ = 0.0
+        while True:
+            dn, de = self.p[0] - A[0], self.p[1] - A[1]
+            s = dn * tn + de * te
+            ct = -dn * te + de * tn          # cross-track, positive to the right of the leg
+            remaining = L - s
+            if remaining < switch:
+                return
+            v = min(VMAX, math.sqrt(2 * ACC * max(remaining - switch - 3.0, 0.0)) + vend)
+            for gate in GATES:
+                # the gate lies on this leg if its offset from A is along the leg
+                gs = (gate[0] - A[0]) * tn + (gate[1] - A[1]) * te
+                gc = -(gate[0] - A[0]) * te + (gate[1] - A[1]) * tn
+                if abs(gc) < 1.0 and 0 < gs < L:
+                    ahead = gs - s
+                    if -3.0 < ahead:
+                        v = min(v, math.sqrt(2 * ACC * max(ahead - 12.0, 0.0)) + VGATE)
+            integ = max(-2.0, min(2.0, integ + ct * DT * KI)) if abs(ct) < 3 else integ
+            lat = max(-2.5, min(2.5, -KC * ct - integ))
+            vn = v * tn - lat * te
+            ve = v * te + lat * tn
+            vu = max(-1.5, min(1.5, KZ * (CRUISE_H - self.h)))
+            self.tick(vn, ve, vu, note=f'leg{B} ct={ct:.2f}')
+
+    def chase(self):
+        """Pursue the moving goal, settle above it, descend with it and land."""
+        target_h = CRUISE_H
+        stage = 'pursue'
+        settled = 0
+        while True:
+            vg, ag = self.goal_motion()
+            lead = 0.35
+            gp = tuple(self.g[i] + vg[i] * lead for i in range(2))
+            en, ee = gp[0] - self.p[0], gp[1] - self.p[1]
+            d = math.hypot(en, ee)
+            rel = math.hypot(self.v[0] - vg[0], self.v[1] - vg[1])
+            vr = min(6.5, 1.3 * d, math.sqrt(2 * 2.0 * d))
+            vn = vg[0] + ag[0] * lead + (en / d * vr if d > 1e-6 else 0.0)
+            ve = vg[1] + ag[1] * lead + (ee / d * vr if d > 1e-6 else 0.0)
+            true_d = math.hypot(self.g[0] - self.p[0], self.g[1] - self.p[1])
+            if stage == 'pursue':
+                settled = settled + 1 if (true_d < 0.6 and rel < 0.6) else 0
+                if settled >= 10:
+                    stage = 'descend'
+                    print(self.t, 'descend from', self.h, 'err', round(true_d, 2), flush=True)
+            if stage == 'descend':
+                if true_d > 1.5:
+                    vu = 0.0
+                elif self.h > 2.0:
+                    vu = -1.2
+                else:
+                    vu = -0.6
+                if self.a['agl_m'] <= 0.7 and true_d < 1.2:
+                    print(self.t, 'land at err', round(true_d, 2), 'agl', self.a['agl_m'], flush=True)
+                    r = client.command('land', step_seconds=DT)
+                    self.after(r, {'note': 'land'})
+                    while self.a['state'] != 'landed':
+                        r = client.step(DT)
+                        self.after(r, {'note': 'land'})
+                    print(self.t, 'landed', self.p, 'goal', self.g, 'arrived', self.a['arrived'], flush=True)
+                    return
+            else:
+                vu = max(-1.5, min(1.5, KZ * (target_h - self.h)))
+            self.tick(vn, ve, vu, note=f'{stage} d={true_d:.2f}')
+
+
+def main():
+    f = Flight(sys.argv[1])
+    stop_after = sys.argv[2] if len(sys.argv) > 2 else None
+    print('start', f.t, f.p, f.h, f.a['state'], flush=True)
+    if f.a['state'] == 'landed':
+        f.takeoff()
+    for A, B in zip(ROUTE, ROUTE[1:]):
+        f.leg(A, B)
+        print(f.t, 'reached', B, 'at', f.p, f.h, 'v', f.v, flush=True)
+        if stop_after and str(ROUTE.index(B)) == stop_after:
+            client.command('hover', step_seconds=DT)
+            return
+    f.chase()
+    for _ in range(20):
+        r = client.step(DT)
+        f.after(r, {'note': 'after'})
+    print('end', f.t, f.s.get('phase'), f.s.get('verdict'), f.a['arrived'])
+
+
+if __name__ == '__main__':
+    main()

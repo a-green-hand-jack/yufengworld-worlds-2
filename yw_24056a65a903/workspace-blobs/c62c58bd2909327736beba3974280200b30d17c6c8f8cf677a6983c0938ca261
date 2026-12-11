@@ -1,0 +1,14 @@
+# A1 flight review (run 1)
+
+**Record:** flight ended `arrived` at sim_time 32.1 s (environment verdict; `ht-role status` reports the flight phase `ended`, `verdict` field pending the world's final report).
+
+**Route:** takeoff to 4 m, then `path` at 3 m/s through gap centres (N, E): (11, 8.4), (23, -4.15), (33.5, 4.35), (46, -8.4), then goal (56, -1.5), then land.
+
+**Gap geometry used (from the flight's obstacle list):** barriers at N 10–12, 22–24, 32.5–34.5, 45–47; openings E [5.8, 11], [-6.7, -1.6], [1.8, 6.9], [-11, -5.8] (about 5.1–5.2 m wide each).
+
+**What I saw myself at the time:**
+- A hover command issued by mistake at sim_time 16.4 replaced the running path; the aircraft held at N 31.4, E 2.6 and the path was re-issued from there. No contacts were reported.
+- At sim_time 28.2 the aircraft was 0.1 m from the goal at 4 m height, with `contacts: []` throughout the readings I took.
+- Landed at 32.1 s, 0.5 m from goal.
+
+**Notes:** the run used privileged lockstep state (exact obstacle list in `ht-role flight`), so it does not show performance with sensor noise or gusts. Gust amplitude was zero; wind `[-1.1, -2.7, 0]` was present.

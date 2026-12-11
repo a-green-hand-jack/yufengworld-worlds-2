@@ -1,0 +1,19 @@
+import json,subprocess,sys,math
+def sh(*a): return json.loads(subprocess.check_output(a))
+def A(): return sh('ht-role','aircraft')['aircraft'][0]
+def step(vn,ve,vu,s):
+    r=sh('ht-role','fly','A1','velocity','--north',f'{vn:.2f}','--east',f'{ve:.2f}','--up',f'{max(-1.5,min(1.5,vu)):.2f}','--seconds',str(s),'--step-seconds',str(s))
+    ev=[x['text'] for x in r['events'] if x['kind']!='command']
+    return A(),ev
+def show(a,ev=[]):
+    print(f"N{a['north']:.1f} E{a['east']:.1f} H{a['height']:.2f} v({a['velocity_north']:.1f},{a['velocity_east']:.1f}) cl({a['clearance_up_m']},{a['clearance_down_m']})",[(o['bearing_deg'],o['distance'],o['rises_to']) for o in a['obstacles'] if o['distance']<15],ev,flush=True)
+def cruise(GN,V,H,E0=0,dt=1.0):
+    a=A()
+    while a['north']<GN:
+        vn=min(V,(GN-a['north'])/dt)
+        ve=-0.5*(a['east']-E0)-0.5*a['velocity_east']
+        a,ev=step(vn,ve,0.8*(H-a['height']),dt); show(a,ev)
+        if ev: break
+    return a
+if __name__=='__main__':
+    cruise(float(sys.argv[1]),float(sys.argv[2]),float(sys.argv[3]),float(sys.argv[4]) if len(sys.argv)>4 else 0)

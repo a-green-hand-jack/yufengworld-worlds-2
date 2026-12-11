@@ -1,0 +1,66 @@
+"""Thin client for the airspace gateway (same routes as ht-role)."""
+import json, os, subprocess, time, urllib.request, urllib.error
+
+_URL = None
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def url():
+    global _URL
+    if _URL is None:
+        _URL = os.environ.get('AIRSPACE_URL') or subprocess.check_output(
+            ['ht-resource', 'url', 'airspace'], text=True).strip()
+    return _URL.rstrip('/')
+
+
+def ask_raw(path, body=None, timeout=10):
+    req = urllib.request.Request(
+        url() + path, data=None if body is None else json.dumps(body).encode(),
+        headers={'Authorization': 'Bearer ' + os.environ.get('HT_RESOURCE_TOKEN', ''),
+                 'Content-Type': 'application/json'})
+    try:
+        with _OPENER.open(req, timeout=timeout) as ans:
+            return ans.read(), {k.lower(): v for k, v in ans.headers.items()}
+    except urllib.error.HTTPError as e:
+        raise RuntimeError(f'{path} -> {e.code}: {e.read().decode("utf-8", "replace")[:300]}') from None
+
+
+def ask(path, body=None, timeout=10):
+    return json.loads(ask_raw(path, body, timeout)[0])
+
+
+def status():
+    return ask('/member/status')
+
+
+def a1(st=None):
+    st = st or status()
+    return st['aircraft'][0], st
+
+
+def cmd(action, **kw):
+    body = {'aircraft': 'A1', 'action': action}
+    body.update(kw)
+    return ask('/member/command', body)
+
+
+def gimbal(pitch=None, yaw=None):
+    body = {'aircraft': 'A1'}
+    if pitch is not None:
+        body['pitch_deg'] = pitch
+    if yaw is not None:
+        body['yaw_deg'] = yaw
+    return ask('/member/gimbal', body)
+
+
+def depth():
+    import numpy as np
+    raw, h = ask_raw('/member/camera/A1.depth')
+    w, hh = int(h.get('x-depth-width', 0)), int(h.get('x-depth-height', 0))
+    return np.frombuffer(raw, dtype='<f4').reshape(hh, w), float(h.get('x-sim-time', 'nan'))
+
+
+def jpg(path):
+    raw, h = ask_raw('/member/camera/A1.jpg')
+    open(path, 'wb').write(raw)
+    return h

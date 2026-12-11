@@ -1,0 +1,72 @@
+import air, jpg, time, json, numpy as np, os
+D = '/hutian/repo/fc/scans'; os.makedirs(D, exist_ok=True)
+
+def orange_mask(rgb):
+    r, g, b = [rgb[..., k].astype(int) for k in range(3)]
+    return (r > 150) & (r - b > 80) & (g > 60) & (g < r - 30)
+
+def project(d, a, cam_yaw):
+    """depth image + aircraft status -> per-pixel (N, E, H, valid) using a ground-plane fit in the image."""
+    h, w = d.shape; v, u = np.mgrid[0:h, 0:w]
+    z = d.astype(float); x = (u - 80.0) / 80.0 * z; y = (v - 45.0) / 80.0 * z
+    P = np.stack([x, y, z], -1); ok = z > 0.3
+    g = ok & (v > 62) & (z < 15)
+    up = np.array([0.0, -1.0, 0.0]); camh = a['height']
+    if g.sum() > 200:
+        pts = P[g]; c = pts.mean(0); _, _, vt = np.linalg.svd(pts - c, full_matrices=False); n = vt[2]
+        if n[1] > 0: n = -n
+        res = np.abs((pts - c) @ n)
+        if np.median(res) < 0.3 and n[1] < -0.8: up = n; camh = float(-(c @ n))
+    zax = np.array([0, 0, 1.0]); fwd = zax - (zax @ up) * up; fwd /= np.linalg.norm(fwd); right = np.cross(fwd, up)
+    f = P @ fwd; r = P @ right; H = P @ up + camh
+    b = np.radians(a['heading_deg'] + cam_yaw)
+    N = a['north'] + f * np.cos(b) - r * np.sin(b); E = a['east'] + f * np.sin(b) + r * np.cos(b)
+    return N, E, H, ok, camh
+
+def capture(yaw, pitch=0.0, tag=None, wait=True):
+    g = air.gimbal(pitch=pitch, yaw=yaw); t_set = g['sim_time']
+    while True:
+        d, t = air.depth()
+        if t >= t_set + 0.25 or not wait: break
+        time.sleep(0.3)
+    raw, _ = air.ask_raw('/member/camera/A1.jpg'); a = air.ac()
+    rgb = jpg.decode(raw)
+    tag = tag or ('s%07.1f_y%+03d' % (a['sim_time'], yaw))
+    np.save(f'{D}/{tag}_d.npy', d); open(f'{D}/{tag}.jpg', 'wb').write(raw); json.dump({'a': a, 'yaw': yaw, 'pitch': pitch, 't_depth': t}, open(f'{D}/{tag}.json', 'w'))
+    return analyse(d, rgb, a, yaw, tag)
+
+def analyse(d, rgb, a, yaw, tag=''):
+    N, E, H, ok, camh = project(d, a, yaw)
+    om = orange_mask(rgb) & ok
+    obs = ok & (H > 1.0) & (H < 8.5)
+    out = {'tag': tag, 'pos': [a['north'], a['east'], a['height']], 'camh': camh,
+           'orange': np.stack([N[om], E[om], H[om]], -1), 'obs': np.stack([N[obs], E[obs], H[obs]], -1)}
+    return out
+
+def sweep(yaws=(-90, 0, 90)):
+    outs = [capture(y) for y in yaws]; air.gimbal(pitch=0, yaw=0)
+    return outs
+
+def summarize(outs):
+    for o in outs:
+        og = o['orange']
+        print(o['tag'], 'pos', np.round(o['pos'], 1), 'camh %.2f' % o['camh'], 'n_orange', len(og), 'n_obs', len(o['obs']))
+        if len(og):
+            print('  orange N %.1f..%.1f E %.1f..%.1f H %.1f..%.1f' % (og[:, 0].min(), og[:, 0].max(), og[:, 1].min(), og[:, 1].max(), og[:, 2].min(), og[:, 2].max()))
+            # cluster orange columns
+            q = np.round(og[:, :2] / 1.0).astype(int); cells = {}
+            for (n, e), hh in zip(map(tuple, q), og[:, 2]): cells.setdefault((n, e), []).append(hh)
+            for k in sorted(cells): print('   cell N%d E%d n=%d H %.1f..%.1f' % (k[0], k[1], len(cells[k]), min(cells[k]), max(cells[k])))
+
+def gridmap(allobs, n0, n1, e0, e1, res=1.0, marks=()):
+    """ASCII map: rows north (top = far north), cols east."""
+    H = int((n1 - n0) / res); W = int((e1 - e0) / res); g = np.zeros((H, W), int)
+    for p in allobs:
+        i = ((p[:, 0] - n0) / res).astype(int); j = ((p[:, 1] - e0) / res).astype(int); m = (i >= 0) & (i < H) & (j >= 0) & (j < W)
+        np.add.at(g, (i[m], j[m]), 1)
+    ch = np.full((H, W), '.'); ch[g >= 2] = 'o'; ch[g >= 8] = '#'
+    for (n, e, c) in marks:
+        i = int((n - n0) / res); j = int((e - e0) / res)
+        if 0 <= i < H and 0 <= j < W: ch[i, j] = c
+    for i in range(H - 1, -1, -1): print('%4d ' % (n0 + i * res) + ''.join(ch[i]))
+    print('     ' + ''.join(str(int(abs(e0 + j * res)) // 10 % 10) if (int(e0 + j*res) % 10 == 0) else ' ' for j in range(W)))

@@ -1,0 +1,20 @@
+import json,sys,subprocess,time
+def state():
+    d=json.loads(subprocess.run(["ht-role","aircraft"],capture_output=True,text=True).stdout)
+    a=d["aircraft"][0]
+    import math
+    gs=math.hypot(a["velocity_north"],a["velocity_east"])
+    rec={k:a.get(k) for k in ["north","east","height","heading_deg","roll_deg","pitch_deg","velocity_north","velocity_east","velocity_up","airspeed_m_s","stall_warning","state","command","arrived","battery_percent","distance_to_goal"]}
+    rec["t"]=d["sim_time"];rec["gs"]=round(gs,2);rec["verdict"]=d.get("verdict");rec["phase"]=d.get("phase")
+    with open("/hutian/repo/flight/log.jsonl","a") as f: f.write(json.dumps(rec)+"\n")
+    cmd=rec["command"]
+    if isinstance(cmd,dict): cmd=cmd.get("action",cmd)
+    print(f't={rec["t"]:.1f} N={a["north"]:.1f} E={a["east"]:.1f} H={a["height"]:.1f} hdg={a["heading_deg"]:.0f} roll={a["roll_deg"]:.0f} pit={a["pitch_deg"]:.0f} gs={gs:.1f} vu={a["velocity_up"]:.1f} as={a.get("airspeed_m_s")} stall={a.get("stall_warning")} st={a["state"]} cmd={cmd} arr={a["arrived"]} verdict={rec["verdict"]}')
+if __name__=="__main__":
+    n=int(sys.argv[1]) if len(sys.argv)>1 else 0
+    s=float(sys.argv[2]) if len(sys.argv)>2 else 1.0
+    if n==0: state()
+    for i in range(n):
+        r=subprocess.run(["ht-role","step","--seconds",str(s)],capture_output=True,text=True)
+        if i==0 or r.returncode: print("step:",r.stdout.strip()[:300],r.stderr.strip()[:200])
+        state()

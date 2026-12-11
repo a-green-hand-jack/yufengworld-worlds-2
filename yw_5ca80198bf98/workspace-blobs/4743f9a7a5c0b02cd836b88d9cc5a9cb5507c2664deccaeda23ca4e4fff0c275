@@ -1,0 +1,21 @@
+import json, sys, time
+sys.path.insert(0, '/hutian/repo/fc')
+import air
+
+LOG = open('/hutian/work/ep1_log.jsonl', 'a')
+def snap(tag=''):
+    f, r = air.status()
+    row = {'t': f['sim_time'], 'step': f['step'], 'tag': tag, **{k: r.get(k) for k in ('north','east','height','velocity_north','velocity_east','velocity_up','heading_deg','roll_deg','pitch_deg','state','agl_m','battery_percent','command','angular_velocity_body','specific_force_body','contacts')}}
+    LOG.write(json.dumps(row) + '\n'); LOG.flush()
+    return f, r, row
+
+if __name__ == '__main__':
+    r = air.command('takeoff', height=4.6)
+    print('takeoff ->', json.dumps(r)[:600])
+    for i in range(60):
+        s = air.step(0.1)
+        if i == 0: print('step ->', json.dumps(s)[:600])
+        f, r, row = snap('takeoff')
+        if i % 5 == 4:
+            print(f"{row['t']:.2f} N{row['north']:.2f} E{row['east']:.2f} H{row['height']:.2f} vN{row['velocity_north']:.2f} vE{row['velocity_east']:.2f} vU{row['velocity_up']:.2f} r{row['roll_deg']:.1f} p{row['pitch_deg']:.1f} {row['state']}")
+        if f['phase'] != 'flying': print(f); break

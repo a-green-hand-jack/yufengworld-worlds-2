@@ -1,0 +1,18 @@
+import sys;sys.path.insert(0,'.')
+from ctl import *
+HT=float(sys.argv[1]); N=int(sys.argv[2])
+for i in range(N):
+    a=ac()
+    if a['state']!='flying': print('STATE',line(a));break
+    sh('camera','A1','--pitch','0','--yaw','0','--output','/tmp/f.jpg','--depth','/tmp/f.npy')
+    d=np.load('/tmp/f.npy'); d=np.where(d<=0,99,d)
+    c=d[50:130,100:220].min(); l=d[50:130,0:100].min(); r=d[50:130,220:].min()
+    gn=a['goal'][0]-a['north']; ge=a['goal'][1]-a['east']; dist=(gn*gn+ge*ge)**.5
+    sp=min(8,dist/3)
+    un=1.0*(HT-a['height'])
+    if c<16: vn,ve,up=0,0,3
+    else:
+        vn,ve=gn/dist*min(sp,c/3),ge/dist*min(sp,c/3); up=un
+    if a['heading_deg']>10 and a['heading_deg']<350: print('HEADING',a['heading_deg'])
+    vel(vn,ve,up,1.0)
+    print(i,line(a),'c%.0f l%.0f r%.0f'%(c,l,r),'->',round(vn,1),round(ve,1),round(up,1))

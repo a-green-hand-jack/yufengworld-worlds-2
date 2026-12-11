@@ -1,0 +1,18 @@
+import subprocess, json, sys, time
+n = int(sys.argv[1]) if len(sys.argv) > 1 else 15
+log = open('/hutian/repo/flightlog/telemetry.jsonl', 'a')
+for i in range(n):
+    out = subprocess.run(['ht-role', 'aircraft'], capture_output=True, text=True).stdout
+    try:
+        d = json.loads(out)
+    except Exception:
+        print(out[:200]); continue
+    log.write(out.strip() + '\n'); log.flush()
+    a = d['aircraft'][0]
+    obs = sorted(a['obstacles'], key=lambda o: o['distance'])[:4]
+    print(d['sim_time'], 'N%.1f E%.1f H%.1f v(%.1f,%.1f,%.1f)' % (a['north'], a['east'], a['height'], a['velocity_north'], a['velocity_east'], a['velocity_up']),
+          a['state'], (a['command'] or {}).get('status'), 'up', a['clearance_up_m'],
+          ' '.join('%d:%.0f/%.0f' % (o['bearing_deg'], o['distance'], o['rises_to']) for o in obs), d['verdict'], flush=True)
+    if d['verdict'] or d['phase'] != 'flying':
+        print(out[-600:]); break
+    time.sleep(0.6)

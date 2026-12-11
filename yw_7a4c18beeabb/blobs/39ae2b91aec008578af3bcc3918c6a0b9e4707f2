@@ -1,0 +1,32 @@
+"""Offline check of the follower against a first-order velocity lag and wall margins."""
+import json, sys, math
+import numpy as np
+import pilot
+brief = pilot.ask('/member/brief')
+obs = [o for o in brief['obstacles'] if o['bottom'] < 5]
+def clearance(p):
+    best = 1e9
+    for o in obs:
+        dn = max(o['north'][0]-p[0], 0, p[0]-o['north'][1]); de = max(o['east'][0]-p[1], 0, p[1]-o['east'][1])
+        best = min(best, math.hypot(dn, de))
+    return best
+for name in pilot.ROUTES:
+    f = pilot.Follower(name)
+    print(name, 'path length', round(f.s[-1],1), 'arcs', [(round(a,1),round(b,1)) for a,b in f.arcs], 'path clearance', round(min(clearance(p) for p in f.pts),2))
+    for tau, amax in ((0.3, 6.0), (0.8, 4.0), (1.5, 3.0)):
+        f = pilot.Follower(name); f.phase='climb'
+        pos = f.pts[0].copy(); vel = np.zeros(2); h = 0.3; t = 0; minc = 1e9; maxx = 0; vmax=0
+        wind = np.array([1.3,-2.0])
+        cmd = np.zeros(2); up = 0
+        while t < 120:
+            row = dict(north=pos[0], east=pos[1], velocity_north=vel[0], velocity_east=vel[1], height=h)
+            body, info = f.command(row)
+            if body is None or body['action']=='land': break
+            cmd = np.array([body['north'], body['east']]); up = body['up']
+            for _ in range(10):
+                acc = (cmd - vel)/tau + 0.15*wind
+                n = np.linalg.norm(acc)
+                if n > amax: acc *= amax/n
+                vel += acc*0.02; pos += vel*0.02; h += up*0.02
+            t += 0.2; minc = min(minc, clearance(pos)); maxx = max(maxx, info['xtrack']); vmax=max(vmax, np.linalg.norm(vel))
+        print('  tau', tau, 'amax', amax, 't_end', round(t,1), 'min wall clearance', round(minc,2), 'max xtrack', round(maxx,2), 'vmax', round(vmax,2), 'end dist', round(info['dist_goal'],2), 'h', round(h,2))

@@ -1,0 +1,5 @@
+{"legs": [
+ {"from": [0, -78], "to": [120, -78], "h": 5.0, "vmax": 7.0, "v_end": 1.0, "cautious": false, "name": "L1-north"},
+ {"from": [120, -78], "to": [120, 28.5], "h": 5.0, "vmax": 7.0, "v_end": 1.0, "cautious": false, "name": "L2-east-G1"},
+ {"from": [120, 28.5], "to": [313, 28.5], "h": 5.0, "vmax": 4.0, "v_end": 1.0, "cautious": true, "name": "L3-north-explore"}
+], "then": "chase"}

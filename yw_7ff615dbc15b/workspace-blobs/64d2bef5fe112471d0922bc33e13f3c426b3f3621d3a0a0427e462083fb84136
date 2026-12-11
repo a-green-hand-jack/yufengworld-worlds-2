@@ -1,0 +1,1 @@
+{"north": 3.4, "east": 3.3, "height": 4.0, "heading_deg": 46.7, "velocity_north": 2.3, "velocity_east": 2.3, "velocity_up": -0.0, "distance_to_goal": 62.7, "state": "flying", "time": 3.4, "step": 169, "lidar": {"0": 10.8, "30": 16.1, "60": 11.4, "90": 10.9, "120": 11.3, "150": 11.8, "180": 11.2, "210": 11.7, "240": 16.3, "270": 17.1, "300": 16.0, "330": 11.2}, "verdict": null}

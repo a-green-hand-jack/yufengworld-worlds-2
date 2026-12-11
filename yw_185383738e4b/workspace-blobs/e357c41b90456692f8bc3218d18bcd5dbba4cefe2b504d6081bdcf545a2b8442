@@ -1,0 +1,49 @@
+import json, numpy as np, heapq, sys
+f=json.load(open('/tmp/flight.json'))
+trunks=[o for o in f['obstacles'] if o['bottom']==0.0]
+R=0.5; N0,N1,E0,E1=-30,360,-106,106
+nn=int((N1-N0)/R)+1; ne=int((E1-E0)/R)+1
+NN,EE=np.meshgrid(N0+np.arange(nn)*R,E0+np.arange(ne)*R,indexing='ij')
+clr=np.full(NN.shape,1e9)
+for o in trunks:
+    dn=np.maximum(np.maximum(o['north'][0]-NN,0),NN-o['north'][1]); de=np.maximum(np.maximum(o['east'][0]-EE,0),EE-o['east'][1])
+    clr=np.minimum(clr,np.hypot(dn,de))
+np.save('/tmp/work/clr.npy',clr)
+def idx(p): return (int(round((p[0]-N0)/R)),int(round((p[1]-E0)/R)))
+def astar(a,b,minc):
+    s=idx(a);g=idx(b)
+    cost=1+ 8.0*np.maximum(0,6-clr)  # prefer clearance
+    blocked=clr<minc
+    openl=[(0,s)];gs={s:0};par={}
+    nb=[(1,0),(-1,0),(0,1),(0,-1),(1,1),(1,-1),(-1,1),(-1,-1)]
+    while openl:
+        _,u=heapq.heappop(openl)
+        if u==g: break
+        for d in nb:
+            v=(u[0]+d[0],u[1]+d[1])
+            if not(0<=v[0]<nn and 0<=v[1]<ne) or blocked[v]: continue
+            c=gs[u]+np.hypot(*d)*R*cost[v]
+            if c<gs.get(v,1e18):
+                gs[v]=c;par[v]=u;heapq.heappush(openl,(c+np.hypot(v[0]-g[0],v[1]-g[1])*R,v))
+    path=[g]
+    while path[-1]!=s: path.append(par[path[-1]])
+    return [(N0+p[0]*R,E0+p[1]*R) for p in path[::-1]]
+def segclr(a,b):
+    a=np.array(a);b=np.array(b);L=np.linalg.norm(b-a);m=1e9
+    for t in np.linspace(0,1,int(L*4)+2):
+        i=idx(a+(b-a)*t); m=min(m,clr[i])
+    return m
+def simplify(path,minc):
+    out=[path[0]];i=0
+    while i<len(path)-1:
+        j=len(path)-1
+        while j>i+1 and segclr(path[i],path[j])<minc: j-=1
+        out.append(path[j]);i=j
+    return out
+minc=float(sys.argv[1]); simp=float(sys.argv[2])
+legs=json.loads(sys.argv[3])
+allw=[]
+for a,b in zip(legs[:-1],legs[1:]):
+    p=astar(a,b,minc); s=simplify(p,simp)
+    allw+= s if not allw else s[1:]
+print(json.dumps([[round(x,1),round(y,1)] for x,y in allw]))

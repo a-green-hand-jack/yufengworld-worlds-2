@@ -1,0 +1,4 @@
+t=20.2 idx=0 pos=(-0.0,-0.2) h=2.1 up=None dist=87.6 hdg=-47 sp=4.0 clr=15.9 contacts=[] state=flying
+t=20.5 idx=0 pos=(0.2,-0.1) h=2.1 up=None dist=87.5 hdg=-47 sp=4.0 clr=15.9 contacts=[] state=flying
+t=20.7 idx=0 pos=(0.4,-0.3) h=2.2 up=None dist=87.3 hdg=-47 sp=4.0 clr=15.9 contacts=[] state=flying
+t=21.0 idx=0 pos=(0.9,-0.7) h=2.3 up=None dist=86.6 hdg=-47 sp=4.0 clr=15.8 contacts=[] state=flying

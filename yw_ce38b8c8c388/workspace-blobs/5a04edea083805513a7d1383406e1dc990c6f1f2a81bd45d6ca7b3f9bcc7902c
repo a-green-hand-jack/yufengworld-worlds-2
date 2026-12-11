@@ -1,0 +1,14 @@
+#!/bin/sh
+# one controller tick: step the clock, log and print tracks, print new radio comments
+S=${1:-2}
+ht-role step --seconds "$S" 2>&1 | head -c 1500; echo
+ht-role tracks | tee -a /hutian/repo/tracks.jsonl
+LAST=$(cat /tmp/last_cid 2>/dev/null || echo 11)
+forge api 'repos/world/tower-south/issues/2/comments' 2>/dev/null | python3 -c "
+import sys,json
+last=int(sys.argv[1]); m=last
+for c in json.load(sys.stdin):
+    if c['id']>last:
+        m=max(m,c['id']); print('--- comment',c['id'],c['user']['login'],c['created_at']); print(c['body'])
+open('/tmp/last_cid','w').write(str(m))
+" "$LAST"

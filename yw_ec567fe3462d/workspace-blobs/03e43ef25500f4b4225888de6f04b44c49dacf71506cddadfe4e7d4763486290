@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Reactive waypoint follower for A1: potential-field avoidance on the sector obstacle ring.
+usage: nav.py N E H SPEED SECONDS [stop_radius]"""
+import json, math, subprocess, sys, time
+
+def state():
+    a = json.loads(subprocess.run(['ht-role', 'aircraft'], capture_output=True, text=True).stdout)
+    return a, a['aircraft'][0]
+
+def fly(n, e, u, secs):
+    hd = math.degrees(math.atan2(e, n)) % 360
+    subprocess.run(['ht-role', 'fly', 'A1', 'heading', '--heading', f'{hd:.1f}', '--speed', f'{math.hypot(n, e):.2f}',
+                    '--climb', f'{u:.2f}', '--seconds', f'{secs:.1f}'], capture_output=True)
+
+def main():
+    tn, te, th, spd, secs = map(float, sys.argv[1:6])
+    rad = float(sys.argv[6]) if len(sys.argv) > 6 else 2.0
+    t0 = time.time()
+    while time.time() - t0 < secs:
+        a, b = state()
+        if b['contacts'] or a.get('verdict'):
+            print('contact/verdict', b['contacts'], a.get('verdict')); return
+        dn, de = tn - b['north'], te - b['east']
+        dist = math.hypot(dn, de)
+        if dist < rad:
+            break
+        vn, ve = dn / dist * spd, de / dist * spd
+        for o in b['obstacles']:
+            d, br = o['distance'], math.radians(o['bearing_deg'])
+            if d < 12:
+                k = (12 - d) / 12 * spd * 1.5
+                on, oe = math.cos(br), math.sin(br)
+                # push away, plus tangential slip to pass on the side already closer to
+                along = vn * on + ve * oe
+                if along > 0:
+                    vn -= on * k; ve -= oe * k
+                    # slide perpendicular, sign by target side
+                    cross = on * (de) - oe * (dn)
+                    s = 1 if cross > 0 else -1
+                    vn += -oe * s * k * 0.7; ve += on * s * k * 0.7
+        sp = math.hypot(vn, ve)
+        if sp > spd: vn, ve = vn / sp * spd, ve / sp * spd
+        fly(vn, ve, max(-1, min(1, (th - b['height']) * 0.8)), 1.0)
+        time.sleep(0.3)
+    a, b = state()
+    print(a['sim_time'], 'N', b['north'], 'E', b['east'], 'H', b['height'], b['contacts'], a.get('verdict'))
+    print([(o['bearing_deg'], o['distance']) for o in b['obstacles']])
+main()

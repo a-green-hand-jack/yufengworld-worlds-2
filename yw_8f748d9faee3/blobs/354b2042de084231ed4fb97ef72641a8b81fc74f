@@ -1,0 +1,86 @@
+"""Lockstep A1 console. Scan headings are absolute; steer only to observed free points."""
+import argparse
+import json
+import math
+from pathlib import Path
+import subprocess
+import tempfile
+
+import numpy as np
+
+
+def role(*args):
+    return json.loads(subprocess.check_output(['ht-role', *map(str, args)]))
+
+
+def state():
+    record = role('aircraft')
+    plane = record['aircraft'][0]
+    return record['sim_time'], plane
+
+
+def log(kind, **values):
+    with Path('observations.jsonl').open('a') as stream:
+        print(json.dumps(dict(kind=kind, **values)), file=stream)
+
+
+def scan(bearings):
+    time, plane = state()
+    points = []
+    for bearing in bearings:
+        yaw = float(np.clip((bearing-plane['heading_deg']+180)%360-180, -90, 90))
+        angle = math.radians(plane['heading_deg']+yaw)
+        stem = f'/tmp/a1-{time:.1f}-{bearing:g}'
+        role('camera', 'A1', '--pitch', 0, '--yaw', yaw, '--depth', stem+'.npy', '--output', stem+'.jpg')
+        depth = np.load(stem+'.npy')[172:188].copy()
+        depth[depth <= 0] = np.nan
+        strip = np.nanmedian(depth.reshape(16,80,8), axis=(0,2))
+        sideways = strip*(np.arange(80)*8+3.5-320)/320
+        north = plane['north'] + .25*math.cos(math.radians(plane['heading_deg'])) + strip*math.cos(angle) - sideways*math.sin(angle)
+        east = plane['east'] + .25*math.sin(math.radians(plane['heading_deg'])) + strip*math.sin(angle) + sideways*math.cos(angle)
+        points.extend((nn,ee) for nn,ee in zip(north,east) if np.isfinite(nn))
+        print('bearing',round(math.degrees(angle)%360), 'depth quintiles of view:',np.round(strip[::8],1))
+    log('scan', time=time, pose=[plane['north'],plane['east'],plane['heading_deg']], endpoints=np.round(points,2).tolist())
+    for nn in range(math.floor(plane['north'])-3, 59):
+        row=[' ']*31
+        for north,east in points:
+            if round(north)==nn and abs(round(east))<=15:
+                row[round(east)+15]='#'
+        if round(plane['north'])==nn:
+            row[round(plane['east'])+15]='A'
+        if '#' in row or 'A' in row:
+            print(f'{nn:2d} |'+''.join(row)+'|')
+
+
+def steer(north,east,seconds,speed):
+    target=np.array([north,east]); start,plane=state(); last=start; estimate=None
+    bias=np.zeros(2)
+    while True:
+        time,plane=state()
+        measured=np.array([plane['north'],plane['east']]); velocity=np.array([plane['velocity_north'],plane['velocity_east']]); dt=time-last
+        estimate=measured if estimate is None else .65*measured+.35*(estimate+velocity*dt)
+        error=target-estimate; distance=np.linalg.norm(error)
+        log('leg', time=time, ne=estimate.round(2).tolist(), h=plane['height'], v=velocity.round(2).tolist(), target=target.tolist(), lidar=plane['obstacles'])
+        print('t,n,e,h,speed,remaining:',time,*estimate.round(2),plane['height'],round(np.linalg.norm(velocity),1),round(distance,1),flush=True)
+        if time-start>=seconds-.05 or (distance<.5 and np.linalg.norm(velocity)<.8):
+            return
+        if plane['height']>7 or np.linalg.norm(velocity)>6.1:
+            role('fly','A1','hover');return
+        direction=error/max(distance,.01)
+        desired=speed*direction
+        crosswind=(desired-velocity)-np.dot(desired-velocity,direction)*direction
+        bias=np.clip(.65*bias+.18*crosswind,-.35,.35)
+        corrected=target+bias*min(1,distance/2)
+        step=min(1.2, seconds-(time-start)); last=time
+        result=role('fly','A1','goto','--north',corrected[0],'--east',corrected[1],'--height',3.3,'--speed',speed,'--step-seconds',step)
+        if result['phase']!='flying' or result['sim_time']<=time-.05:
+            print(result);return
+
+
+if __name__=='__main__':
+    parser=argparse.ArgumentParser(); sub=parser.add_subparsers(dest='cmd',required=True)
+    angles=sub.add_parser('scan'); angles.add_argument('bearings',type=float,nargs='+')
+    leg=sub.add_parser('steer'); leg.add_argument('coords',type=float,nargs=4,metavar='VALUE')
+    args=parser.parse_args()
+    if args.cmd=='scan':scan(args.bearings)
+    else:steer(*args.coords)

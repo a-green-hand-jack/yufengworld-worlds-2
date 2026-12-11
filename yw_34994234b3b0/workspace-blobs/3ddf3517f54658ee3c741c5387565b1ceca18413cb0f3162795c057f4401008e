@@ -1,0 +1,69 @@
+"""Fly A1 along plan/route.json in lockstep, logging every step; stop and hover on any deviation."""
+import json, subprocess, sys, math
+
+ROUTE = json.load(open(sys.argv[1]))
+LOG = open(sys.argv[2], 'a')
+H, SPEED, DT = 4.5, 6.5, 0.5
+BOXES = [((54, 66), (-70, -58)), ((119, 131), (52, 64)), ((184, 196), (-62, -50)), ((249, 261), (56, 68)), ((289, 301), (-30, -18))]
+
+def sh(*a):
+    r = subprocess.run(['ht-role', *map(str, a)], capture_output=True, text=True)
+    if r.returncode != 0:
+        print('FAILED', a, r.stdout, r.stderr); sys.exit(2)
+    return json.loads(r.stdout)
+
+def state():
+    d = sh('aircraft'); a = d['aircraft'][0]
+    rec = {k: a.get(k) for k in ('north', 'east', 'height', 'velocity_north', 'velocity_east', 'velocity_up', 'state', 'command', 'contacts', 'arrived', 'clearance_up_m')}
+    rec['t'] = d['sim_time']; rec['verdict'] = d['verdict']; rec['phase'] = d['phase']
+    rec['near'] = min((o['distance'] for o in a['obstacles']), default=None)
+    LOG.write(json.dumps(rec) + '\n'); LOG.flush()
+    return rec
+
+def step(s=DT):
+    r = sh('step', '--seconds', s)
+    if r.get('events'):
+        print('EVENTS', r['events']); LOG.write(json.dumps({'events': r['events'], 't': r['sim_time']}) + '\n')
+    return r
+
+def bail(why, s):
+    print('BAIL', why, s); sh('fly', 'A1', 'hover'); sys.exit(1)
+
+s = state()
+while s['command'] and s['command'].get('action') == 'takeoff' and s['command'].get('status') == 'running':
+    step(); s = state()
+print('takeoff done', s['t'], s['height'])
+
+pts = [tuple(p) for leg in ROUTE['legs'] for p in leg[1:]]
+prev = (s['north'], s['east'])
+for k, p in enumerate(pts):
+    sh('fly', 'A1', 'goto', '--north', p[0], '--east', p[1], '--height', H, '--speed', SPEED)
+    L = math.hypot(p[0] - prev[0], p[1] - prev[1])
+    seen_in = False
+    while True:
+        step(); s = state()
+        if s['verdict'] or s['phase'] != 'flying':
+            print('ENDED', s); sys.exit(3)
+        dn, de = s['north'] - prev[0], s['east'] - prev[1]
+        xt = abs(dn * (p[1] - prev[1]) - de * (p[0] - prev[0])) / L
+        d = math.hypot(p[0] - s['north'], p[1] - s['east'])
+        v = math.hypot(s['velocity_north'], s['velocity_east'])
+        if k < len(BOXES):
+            b = BOXES[k]
+            inside = b[0][0] <= s['north'] <= b[0][1] and b[1][0] <= s['east'] <= b[1][1] and 2.2 <= s['height'] <= 7.5
+            if inside and not seen_in:
+                seen_in = True; print('  inside plot', k + 1, 'at t', s['t'], (s['north'], s['east'], s['height']))
+        if xt > 2.5 or not (3.0 <= s['height'] <= 6.5) or v > 8.6 or s['contacts']:
+            bail('deviation xt=%.2f v=%.2f' % (xt, v), s)
+        if d < 1.0 and v < 1.0:
+            break
+    print('reached', k, p, 't', s['t'], 'pos', (s['north'], s['east'], s['height']), 'cmd', s['command'])
+    prev = p
+
+sh('fly', 'A1', 'land')
+for _ in range(80):
+    step(); s = state()
+    if s['verdict'] or s['state'] == 'landed' or s['phase'] != 'flying':
+        break
+print('FINAL', s)
+print(json.dumps(sh('aircraft'))[:1500])

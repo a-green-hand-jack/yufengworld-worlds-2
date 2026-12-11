@@ -1,0 +1,19 @@
+import api, json, time, sys, numpy as np
+ep = sys.argv[1]; speed=float(sys.argv[2]); height=float(sys.argv[3]); dur=float(sys.argv[4])
+log = open(f'/hutian/repo/logs/ep{ep}_scout.jsonl', 'a')
+r = api.cmd('goto', north=285.0, east=0.0, height=height, speed=speed); print(r)
+t0 = time.time(); k = 0; lastcam = 0
+while time.time() - t0 < dur:
+    a, st = api.a1()
+    log.write(json.dumps(st) + '\n'); log.flush()
+    if st.get('phase') != 'flying' or st.get('verdict'):
+        print('END', st.get('phase'), st.get('verdict')); break
+    if time.time() - lastcam > 2.0:
+        lastcam = time.time()
+        try:
+            d, ts = api.depth(); np.save(f'/hutian/repo/logs/ep{ep}_d_{st["sim_time"]:.1f}.npy', d)
+            api.jpg(f'/hutian/repo/logs/ep{ep}_c_{st["sim_time"]:.1f}.jpg')
+        except Exception as e: print('cam', e)
+        obs = ' '.join(f"{int(o['bearing_deg'])}:{o['distance']}/{o['rises_to']}" for o in a['obstacles'])
+        print(st['sim_time'], a['state'], a['north'], a['east'], a['height'], 'v', a['velocity_north'], a['velocity_east'], 'r/p', a['roll_deg'], a['pitch_deg'], 'up', a['clearance_up_m'], '|', obs, flush=True)
+    time.sleep(0.15)

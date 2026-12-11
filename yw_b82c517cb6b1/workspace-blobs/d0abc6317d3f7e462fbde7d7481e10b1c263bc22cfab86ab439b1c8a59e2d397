@@ -1,0 +1,62 @@
+"""Plan A1's route under the canopy on the published obstacles (2D, constant height)."""
+import heapq, json, math, sys
+import numpy as np
+from check import load_obs, clearance, densify
+
+FLIGHT, MARGIN, OUT = sys.argv[1], float(sys.argv[2]), sys.argv[3]
+RES = 1.0
+B = load_obs(FLIGHT)
+N0, N1, E0, E1 = -40.0, 325.0, -115.0, 115.0
+ncoord = np.arange(N0, N1 + RES, RES); ecoord = np.arange(E0, E1 + RES, RES)
+NN, EE = np.meshgrid(ncoord, ecoord, indexing="ij")
+D = clearance(np.c_[NN.ravel(), EE.ravel()], B).reshape(NN.shape)
+free = D >= MARGIN
+idx = lambda n, e: (int(round((n - N0) / RES)), int(round((e - E0) / RES)))
+
+
+def astar(start, goal):
+    s, g = idx(*start), idx(*goal)
+    openq, came, cost = [(0, 0, s, None)], {}, {s: 0}
+    moves = [(a, b, math.hypot(a, b)) for a in (-1, 0, 1) for b in (-1, 0, 1) if a or b]
+    while openq:
+        _, c, cur, par = heapq.heappop(openq)
+        if cur in came:
+            continue
+        came[cur] = par
+        if cur == g:
+            break
+        for a, b, w in moves:
+            nx = (cur[0] + a, cur[1] + b)
+            if not (0 <= nx[0] < D.shape[0] and 0 <= nx[1] < D.shape[1]) or not free[nx]:
+                continue
+            nc = c + w * (1 + 0.3 * max(0.0, 9.0 - D[nx]))  # prefer room
+            if nc < cost.get(nx, 1e18):
+                cost[nx] = nc
+                heapq.heappush(openq, (nc + math.hypot(nx[0] - g[0], nx[1] - g[1]), nc, nx, cur))
+    if g not in came:
+        sys.exit("no route at this margin")
+    p, cur = [], g
+    while cur is not None:
+        p.append((N0 + cur[0] * RES, E0 + cur[1] * RES)); cur = came[cur]
+    return p[::-1]
+
+
+def simplify(p, margin):
+    out, i = [p[0]], 0
+    while i < len(p) - 1:
+        j = min(len(p) - 1, i + 120)
+        while j > i + 1 and clearance(densify([p[i], p[j]], 0.25), B).min() < margin:
+            j -= 1
+        out.append(p[j]); i = j
+    return out
+
+
+f = json.load(open(FLIGHT))
+start, goal = tuple(f["your_aircraft"]["A1"]["start"]), tuple(f["your_aircraft"]["A1"]["goal"])
+wp = simplify(astar(start, goal), MARGIN)
+tot = 0
+for a, b in zip(wp, wp[1:]):
+    L = math.hypot(b[0] - a[0], b[1] - a[1]); tot += L
+    print(a, "->", b, "len %.1f clear %.2f" % (L, clearance(densify([a, b]), B).min()))
+print("total %.1f, %d points" % (tot, len(wp)))
+json.dump({"margin_m": MARGIN, "waypoints": wp, "length_m": tot}, open(OUT, "w"), indent=1)

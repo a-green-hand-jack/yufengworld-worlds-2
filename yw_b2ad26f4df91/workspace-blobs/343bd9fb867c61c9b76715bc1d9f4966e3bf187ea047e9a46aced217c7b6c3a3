@@ -1,0 +1,16 @@
+import numpy as np, jpegdec, mapping
+
+def orange_mask(im):
+    r, g, b = [im[..., k].astype(np.int32) for k in range(3)]
+    return (r > 1.3 * g) & (g > 1.15 * b) & (r - b > 28)
+
+def orange_points(im, d, pose, gp=-10.0, gy=0.0):
+    """world points (N,E,H) for orange pixels with valid depth, plus pixel bbox and bearing of the blob."""
+    m = orange_mask(im)
+    vs, us = np.nonzero(m)
+    if len(us) == 0:
+        return None
+    dd = np.where(m, d, 0)
+    P, (u, v) = mapping.project(dd, pose, gp=gp, gy=gy)
+    return {'n_px': int(len(us)), 'bbox': [int(us.min()), int(us.max()), int(vs.min()), int(vs.max())],
+            'pts': P, 'u': u, 'v': v}

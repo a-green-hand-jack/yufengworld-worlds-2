@@ -1,0 +1,39 @@
+import json, subprocess, sys
+import numpy as np
+from st import state, show
+def cap(yaw, f="/tmp/s.npy"):
+    for _ in range(2):
+        r = subprocess.run(["ht-role", "camera", "O1", "--pitch", "0", "--yaw", str(yaw), "--depth", f], capture_output=True, text=True)
+    return np.load(f)
+def scan(yaws):
+    pts = []
+    for y in yaws:
+        z = cap(y)
+        d = state(); a = d["aircraft"][0]
+        hdg = np.radians(a["heading_deg"] + y)
+        rows = z[100:176]  # above horizon: walls only
+        u = np.arange(640)
+        for c in range(0, 640, 8):
+            col = rows[:, c:c+8]; v = col[col > 1.0]
+            if v.size < 20: continue
+            Z = np.median(v); x = (c + 4 - 320) / 320.0 * Z
+            n = a["north"] + Z*np.cos(hdg) - x*np.sin(hdg)
+            e = a["east"] + Z*np.sin(hdg) + x*np.cos(hdg)
+            pts.append((n, e))
+    show(d)
+    return np.array(pts), a
+if __name__ == "__main__":
+    yaws = [int(v) for v in sys.argv[1:]] or [-90, 0, 90]
+    pts, a = scan(yaws)
+    np.save("/tmp/pts.npy", pts)
+    # top-down map: rows = north (high at top), cols = east, 1 m cells
+    n0 = int(np.floor(a["north"])) - 4; e0 = -16
+    grid = [[" "]*33 for _ in range(32)]
+    for n, e in pts:
+        i = int(np.floor(n)) - n0; j = int(np.floor(e)) - e0
+        if 0 <= i < 32 and 0 <= j < 33: grid[i][j] = "#"
+    i = int(np.floor(a["north"])) - n0; j = int(np.floor(a["east"])) - e0
+    if 0 <= j < 33: grid[i][j] = "O"
+    for i in range(31, -1, -1):
+        print("%4d |%s|" % (n0+i, "".join(grid[i])))
+    print("      E=-16 ... 0 at col 16 ... +16")

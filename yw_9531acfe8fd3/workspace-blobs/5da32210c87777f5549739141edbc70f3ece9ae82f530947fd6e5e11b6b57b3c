@@ -1,0 +1,7 @@
+import json,subprocess,sys
+d=json.loads(subprocess.run(['ht-role','aircraft'],capture_output=True,text=True).stdout)
+print('t',d['sim_time'],d['phase'],d['verdict'])
+for a in d['aircraft']:
+    print(a['aircraft'],a['state'],'bat',a['battery_percent'],'N',a['north'],'E',a['east'],'h',a['height'],'agl',a['agl_m'],'v',a['velocity_north'],a['velocity_east'],a['velocity_up'],'cmd',(a['command'] or {}).get('action'),(a['command'] or {}).get('status'),'up',a['clearance_up_m'],'dn',a['clearance_down_m'])
+    print('  obs',[(int(o['bearing_deg']),o['distance'],o['rises_to']) for o in a['obstacles']])
+    if a['contacts']: print('  contacts',a['contacts'])

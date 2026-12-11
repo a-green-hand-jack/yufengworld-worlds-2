@@ -1,0 +1,68 @@
+#!/usr/bin/env python3
+"""Project a depth map to world (north, east, height) points and summarise what stands above the ground.
+
+usage: proj.py DEPTH.npy N E H HEADING PITCH ROLL CAM_PITCH CAM_YAW
+"""
+import sys
+import numpy as np
+
+f = sys.argv[1]
+n0, e0, h0, hdg, pit, rol, cp, cy = map(float, sys.argv[2:10])
+d = np.load(f)
+v, u = np.mgrid[0:360, 0:640]
+z = d
+x = (u - 320) / 320.0 * z   # right
+y = (v - 180) / 320.0 * z   # down
+# camera frame -> gimbal frame (forward, right, down)
+p = np.stack([z, x, y], -1)
+
+
+def rz(a):
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[c, -s, 0], [s, c, 0], [0, 0, 1]])
+
+
+def ry(a):
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[c, 0, s], [0, 1, 0], [-s, 0, c]])
+
+
+def rx(a):
+    c, s = np.cos(a), np.sin(a)
+    return np.array([[1, 0, 0], [0, c, -s], [0, s, c]])
+
+
+r = np.radians
+# NED-style frame: x north/forward, y east/right, z down
+R = rz(r(hdg)) @ ry(r(pit)) @ rx(r(rol)) @ rz(r(cy)) @ ry(r(cp))
+w = p @ R.T
+N = n0 + w[..., 0]
+E = e0 + w[..., 1]
+H = h0 - w[..., 2]
+m = (z > 0.5) & (z < 110)
+print("ground check: median H of points below horizon", np.median(H[m & (H < 3)]) if (m & (H < 3)).any() else None)
+mm = m & (H > 6)
+print("points above 6 m:", mm.sum())
+if mm.sum():
+    Nn, Ee, Hh = N[mm], E[mm], H[mm]
+    hist, xe, ye = np.histogram2d(Nn, Ee, bins=[np.arange(0, 520, 10), np.arange(-150, 330, 10)])
+    for i in range(hist.shape[0] - 1, -1, -1):
+        if hist[i].sum() > 30:
+            print("N%4d" % xe[i], "".join("#" if c > 60 else ("+" if c > 15 else ".") for c in hist[i]))
+    print("      E from -150 step 10; max H", Hh.max())
+# bearing of wall-coloured pixels: unit rays through each pixel
+if len(sys.argv) > 10:
+    from PIL import Image
+    im = np.asarray(Image.open(sys.argv[10]).convert("RGB")).astype(int)
+    ray = np.stack([np.ones_like(u, float), (u - 320) / 320.0, (v - 180) / 320.0], -1) @ R.T
+    brg = np.degrees(np.arctan2(ray[..., 1], ray[..., 0])) % 360
+    elev = np.degrees(np.arctan2(-ray[..., 2], np.hypot(ray[..., 0], ray[..., 1])))
+    grey = (abs(im[..., 0] - im[..., 2]) < 40) & (im[..., 1] < im[..., 2] + 5) & (im[..., 2] - im[..., 0] < 45) & (elev > 1.0)
+    sky = (im[..., 2] - im[..., 0] > 60)
+    wall = ~sky & (elev > 1.0)
+    for b in range(0, 360, 3):
+        s = (brg >= b) & (brg < b + 3) & (elev > 1.0)
+        if s.sum() > 50:
+            zz = d[s & wall]
+            zz = zz[zz > 0]
+            print("brg %3d: wall frac %.2f  n=%d  max wall elev %.1f  med depth %s" % (b, wall[s].mean(), s.sum(), elev[s & wall].max() if (s & wall).any() else -1, np.median(zz) if len(zz) else None))

@@ -1,0 +1,47 @@
+"""Fly A1 along the street route leg by leg with goto, watching clearance, speed and height at every step."""
+import json, sys
+import numpy as np
+from drive import sh, state, show, step
+
+flight = json.load(open("/hutian/repo/flight/flight.json"))
+H = 5.0
+# (north, east, cruise speed, label)
+ROUTE = [(0, 22, "corner"), (55, 22, "S1"), (110, 22, "corner"), (110, 66, "S2"), (110, -66, "corner"),
+         (165, -66, "S3"), (165, -22, "corner"), (220, -22, "S4"), (220, 66, "goal")]
+SPEED, SWITCH_M, DT = 6.5, 2.5, 0.5
+
+def clearance(n, e, h):
+    best = np.inf
+    for o in flight["obstacles"]:
+        if not (o["bottom"] - 1.0 < h < o["top"] + 1.0):
+            continue
+        dn = max(o["north"][0] - n, 0, n - o["north"][1])
+        de = max(o["east"][0] - e, 0, e - o["east"][1])
+        best = min(best, float(np.hypot(dn, de)))
+    return best
+
+def fly_leg(wp, last):
+    n, e, label = wp
+    sh("fly", "A1", "goto", "--north", n, "--east", e, "--height", H, "--speed", SPEED)
+    for i in range(200):
+        step(DT)
+        r = state()
+        d = float(np.hypot(r["north"] - n, r["east"] - e))
+        c = clearance(r["north"], r["east"], r["height"])
+        sp = float(np.hypot(r["velocity_north"], r["velocity_east"]))
+        if i % 2 == 0 or d < 8:
+            show(r); print(f"      -> {label} d={d:.1f} clear={c:.1f}", flush=True)
+        if r["phase"] != "flying" or r["verdict"]:
+            print("PHASE", r["phase"], r["verdict"]); sys.exit(2)
+        if c < 3.0 or sp > 8.2 or not (2.8 < r["height"] < 7.2):
+            sh("fly", "A1", "hover"); show(r)
+            print(f"ABORT to hover: clear={c:.2f} speed={sp:.2f} height={r['height']}"); sys.exit(1)
+        if d < (0.6 if last else SWITCH_M) and (not last or sp < 0.4):
+            print(f"REACHED {label} at t={r['sim_time']} N={r['north']} E={r['east']} H={r['height']}", flush=True)
+            return
+    sh("fly", "A1", "hover"); print("leg timeout, hovering"); sys.exit(1)
+
+if __name__ == "__main__":
+    first, lastleg = int(sys.argv[1]), int(sys.argv[2])
+    for k in range(first, lastleg + 1):
+        fly_leg(ROUTE[k], k == len(ROUTE) - 1)

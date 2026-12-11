@@ -1,0 +1,50 @@
+"""Line of sight from the two radar stations to points on the cleared routes."""
+import json, subprocess, sys
+import numpy as np
+
+flight = json.loads(subprocess.check_output(["ht-role", "flight"]))
+obs = flight["obstacles"]
+stations = flight["your_radar_stations"]
+
+def blocked(p, q):
+    # slab test of segment p->q (north, east, up) against each box
+    d = q - p
+    for o in obs:
+        lo = np.array([o["north"][0], o["east"][0], o["bottom"]])
+        hi = np.array([o["north"][1], o["east"][1], o["top"]])
+        t0, t1 = 0.0, 1.0
+        ok = True
+        for k in range(3):
+            if abs(d[k]) < 1e-12:
+                if p[k] < lo[k] or p[k] > hi[k]:
+                    ok = False; break
+            else:
+                a, b = (lo[k] - p[k]) / d[k], (hi[k] - p[k]) / d[k]
+                if a > b: a, b = b, a
+                t0, t1 = max(t0, a), min(t1, b)
+                if t0 > t1:
+                    ok = False; break
+        if ok:
+            return True
+    return False
+
+routes = {
+    "A1": ([(0, -78), (180, -78), (180, -26)], 6.0),
+    "H1": ([(0, 26), (180, 26), (180, 78)], 6.0),
+    "A2": ([(180, -26), (0, -26), (0, -78)], 8.0),
+    "H2": ([(180, 78), (0, 78), (0, 26)], 8.0),
+}
+for name, (wps, h) in routes.items():
+    s = 0.0
+    for (a, b) in zip(wps[:-1], wps[1:]):
+        a, b = np.array(a, float), np.array(b, float)
+        L = np.linalg.norm(b - a)
+        for x in np.arange(0, L + 1e-9, 2.0):
+            pt = a + (b - a) * x / L
+            q = np.array([pt[0], pt[1], h])
+            seen = [sn for sn, st in stations.items()
+                    if np.linalg.norm(q - np.array(st["position"])) <= st["range_m"]
+                    and not blocked(np.array(st["position"], float), q)]
+            if seen:
+                print(name, f"s={s + x:6.1f} N={pt[0]:6.1f} E={pt[1]:6.1f}", seen)
+        s += L
